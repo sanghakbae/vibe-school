@@ -1,0 +1,7 @@
+name = "vibe-auth-proxy"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+routes = [
+  { pattern = "vibe.sanghak.kr/__/auth/*", zone_name = "sanghak.kr" },
+  { pattern = "vibe.sanghak.kr/__/firebase/*", zone_name = "sanghak.kr" }
+]
