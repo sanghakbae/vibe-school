@@ -196,6 +196,8 @@ function lesson(id,step=0){
 }
 
 /* 문제 풀이 */
+// 빈칸 문제의 ○ 개수는 첫 정답 글자 수에 맞춘다(○ 묶음이 하나일 때)
+function qText(q){if(q.k!=='blank'||!q.ans)return q.q;const runs=q.q.match(/○+/g)||[];if(runs.length!==1)return q.q;const n=[...String(q.ans[0]).replace(/\s/g,'')].length;return q.q.replace(/○+/,'○'.repeat(n))}
 function ansText(q){const k=q.k||'mc';return k==='order'?q.items.join(', '):k==='match'?q.pairs.map(p=>p[0]+' = '+p[1]).join(' / '):k==='blank'?q.ans[0]:k==='ox'?(q.a===0?'맞아요':'틀려요'):q.o[q.a]}
 function quiz(id){
   const l=id==='final'?{id:'final',title:'종합 문제',q:FINAL}:LESSONS.find(x=>x.id===id);if(!l)return home();
@@ -214,7 +216,7 @@ function quiz(id){
     if(k==='match'){const rs=q.pairs.map(p=>p[1]).sort(()=>Math.random()-.5);body=`${q.pairs.map((p,i)=>`<div class="mrow"><b>${esc(p[0])}</b><select data-m="${i}"><option value="">고르기</option>${rs.map(r=>`<option>${esc(r)}</option>`).join('')}</select></div>`).join('')}<button class="btn full" id="chk">확인</button>`}
     $('#main').innerHTML=`<div class="wrap qwrap"><div class="qtop"><a class="back" href="#/l/${id}">나가기</a><div class="seg">${Q.map((_,j)=>`<i class="${j<n?'d':j===n?'n':''}"></i>`).join('')}</div>${ttsBtn()}<button class="snd" id="snd">${st.sound?'소리 켬':'소리 끔'}</button></div>
     <div class="qmeta"><span class="tag">${tag}</span><span class="tag lv${q.d||1}">${LV[q.d||1]}</span>${combo>1?`<span class="combo">${combo}연속</span>`:''}<span class="meta">${n+1}/${Q.length}</span></div>
-    <h1 class="qq">${esc(q.q)}</h1>${body}<div id="fb"></div></div>`;
+    <h1 class="qq">${esc(qText(q))}</h1>${body}<div id="fb"></div></div>`;
     TTS.stop();bindTts(()=>{const o=[{el:$('.qq'),t:$('.qq').innerText}];document.querySelectorAll('#opts .opt,#pool .opt,.mrow b').forEach((e,i)=>o.push({el:e,t:(e.matches('.mrow b')?'':(i+1)+'번, ')+e.innerText}));if(k==='blank')o.push({el:$('.meta'),t:$('#main .meta:not(.qmeta .meta)')?.innerText||''});return o});
     $('#snd').onclick=e=>{st.sound=st.sound?0:1;save();e.target.textContent=st.sound?'소리 켬':'소리 끔'};
     const finish=right=>{
