@@ -21,13 +21,15 @@ function mergeInto(st, r) {
   for (const k of Object.keys(r.best || {})) st.best[k] = Math.max(st.best[k] || 0, r.best[k]);
   for (const k of Object.keys(r.stars || {})) st.stars[k] = Math.max(st.stars[k] || 0, r.stars[k]);
   if ((r.days || 0) > (st.days || 0)) { st.days = r.days; st.last = r.last || st.last; }
+  st.tries = st.tries || {};
+  for (const k of Object.keys(r.tries || {})) { const a = st.tries[k] || { a: 0, c: 0 }, b = r.tries[k]; st.tries[k] = { a: Math.max(a.a || 0, b.a || 0), c: Math.max(a.c || 0, b.c || 0) }; }
 }
 async function push() {
   const u = auth.currentUser; if (!u) return;
   const s = window.VIBE.st;
   await setDoc(doc(db, "vibeProgress", u.uid), {
     name: (u.displayName || "").slice(0, 100), email: u.email, photo: (u.photoURL || "").slice(0, 500),
-    xp: Math.round(s.xp || 0), done: s.done || {}, best: s.best || {}, stars: s.stars || {},
+    xp: Math.round(s.xp || 0), done: s.done || {}, best: s.best || {}, stars: s.stars || {}, tries: s.tries || {},
     days: s.days || 0, last: s.last || "", updatedAt: serverTimestamp()
   });
 }
@@ -42,7 +44,8 @@ window.VIBE_AUTH = {
   async logout() { await signOut(auth); },
   async token() { return auth.currentUser ? auth.currentUser.getIdToken() : ''; },
   // app.js의 save()가 부를 때마다 3초 뒤 한 번만 올린다
-  queue() { if (!auth.currentUser) return; clearTimeout(timer); timer = setTimeout(() => push().catch(() => {}), 3000); },
+  queue() { if (!auth.currentUser) return; clearTimeout(timer); timer = setTimeout(() => { timer = null; push().catch(e => console.warn('sync', e)); }, 1200); },
+  flush() { if (!auth.currentUser) return; clearTimeout(timer); timer = null; push().catch(e => console.warn('sync', e)); },
   async list() {
     const snap = await getDocs(collection(db, "vibeProgress"));
     return snap.docs.map(d => ({ uid: d.id, ...d.data() }));
@@ -58,3 +61,7 @@ onAuthStateChanged(auth, async u => {
   }
   window.VIBE.refresh();
 });
+// 창을 닫거나 다른 앱으로 넘어갈 때 기다리던 기록을 바로 올린다
+const flushIfPending = () => { if (timer) window.VIBE_AUTH.flush(); };
+addEventListener("pagehide", flushIfPending);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushIfPending(); });

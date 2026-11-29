@@ -6,7 +6,7 @@ const tx=s=>esc(s).replace(/[,.]?\s*(예:|예시:|예를 들어|예컨대)\s*/g,
 const LV=['','기초','중급','고급','전문가'];
 const TITLES=['견습 드라이버','신입 드라이버','주행 드라이버','범퍼 마스터','서킷 챔피언','전설의 드라이버'];
 const KEY='vibe-school-v2';
-const st=Object.assign({done:{},best:{},stars:{},xp:0,days:0,last:'',sound:1},JSON.parse(localStorage.getItem(KEY)||'{}'));
+const st=Object.assign({done:{},best:{},stars:{},tries:{},xp:0,days:0,last:'',sound:1},JSON.parse(localStorage.getItem(KEY)||'{}'));
 const saveLocal=()=>localStorage.setItem(KEY,JSON.stringify(st));
 const save=()=>{saveLocal();window.VIBE_AUTH&&window.VIBE_AUTH.queue()};
 const CHARS={raccoon:'너구리',fox:'여우',rabbit:'토끼',penguin:'펭귄',owl:'부엉이',lion:'사자',elephant:'코끼리',hedgehog:'고슴도치',sheep:'양',crocodile:'악어'};
@@ -219,7 +219,9 @@ function quiz(id){
     $('#snd').onclick=e=>{st.sound=st.sound?0:1;save();e.target.textContent=st.sound?'소리 켬':'소리 끔'};
     const finish=right=>{
       touchDay();
-      if(right){ok++;combo++;best=Math.max(best,combo);const g=10*(q.d||1)+Math.min(combo-1,5)*2;gain+=g;sfx.ok()}else{wrong.push(q);combo=0;sfx.bad()}
+      if(right){ok++;combo++;best=Math.max(best,combo);const g=10*(q.d||1)+Math.min(combo-1,5)*2;gain+=g;st.xp+=g;sfx.ok()}else{wrong.push(q);combo=0;sfx.bad()}
+      // 문제 하나를 풀 때마다 바로 기록하고 서버에 올린다
+      const T=st.tries[id]=st.tries[id]||{a:0,c:0};T.a++;if(right)T.c++;save();chrome(id);
       TTS.stop();const ans=k==='mc'?'':ansText(q);
       $('#main').querySelector('.qwrap').classList.add(right?'flashok':'flashbad');
       $('#fb').innerHTML=`<div class="fbk ${right?'ok':'bad'}"><div class="fm">${charImg(right?'yay':'oops')}</div><div><b>${right?'정답':'오답'}</b>${!right&&ans?`<div class="ans">정답: ${esc(ans)}</div>`:''}<div>${tx(q.e)}</div></div></div><button class="btn full go2" id="nx">${n+1>=Q.length?'결과 보기':'다음 문제'}</button>`;
@@ -243,7 +245,7 @@ function quiz(id){
     const pct=Math.round(ok/Q.length*100),pass=pct>=70,stars=pct>=95?3:pct>=85?2:pct>=70?1:0;
     const before=level();
     if(pass){st.done[id]=1;st.stars[id]=Math.max(st.stars[id]||0,stars)}
-    st.best[id]=Math.max(st.best[id]||0,pct);const bonus=pass?30:0;st.xp+=gain+bonus;touchDay();save();chrome(id);
+    st.best[id]=Math.max(st.best[id]||0,pct);const bonus=pass?30:0;st.xp+=bonus;touchDay();save();window.VIBE_AUTH&&VIBE_AUTH.flush&&VIBE_AUTH.flush();chrome(id);
     const up=level()>before;
     if(pass){sfx.win();confetti(24)}
     $('#main').innerHTML=`<div class="wrap result"><div class="rm">${charImg(pass?'yay':'oops')}</div><h1>${pass?'완료했어요':'다시 풀어 봐요'}</h1>
@@ -318,16 +320,16 @@ async function admin(){
   let rows;try{rows=await A.list()}catch(e){$('#main').innerHTML=`<div class="wrap"><h1>학습자 현황</h1><div class="call warn"><b>불러오지 못했어요</b>${esc(e.code||e.message)}</div></div>`;return}
   const total=LESSONS.length,sort=sessionStorage.getItem('as')||'xp';
   const ts=r=>r.updatedAt&&r.updatedAt.toDate?r.updatedAt.toDate():null;
-  rows.forEach(r=>{r.n=LESSONS.filter(l=>r.done&&r.done[l.id]).length;const sc=Object.values(r.best||{});r.avg=sc.length?Math.round(sc.reduce((a,b)=>a+b,0)/sc.length):0;r.t=ts(r)});
+  rows.forEach(r=>{r.tries=r.tries||{};r.ans=Object.values(r.tries).reduce((s,t)=>s+(t.a||0),0);r.cor=Object.values(r.tries).reduce((s,t)=>s+(t.c||0),0);r.n=LESSONS.filter(l=>r.done&&r.done[l.id]).length;const sc=Object.values(r.best||{});r.avg=sc.length?Math.round(sc.reduce((a,b)=>a+b,0)/sc.length):0;r.t=ts(r)});
   rows.sort((a,b)=>sort==='name'?(a.name||'').localeCompare(b.name||''):sort==='recent'?((b.t||0)-(a.t||0)):sort==='done'?b.n-a.n:(b.xp||0)-(a.xp||0));
   const fmt=d=>d?`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:'';
   const avgDone=rows.length?Math.round(rows.reduce((a,r)=>a+r.n,0)/rows.length*10)/10:0;
   $('#main').innerHTML=`<div class="wrap"><h1>학습자 현황</h1>
-  <div class="rgrid"><div><b>${rows.length}</b><small>학습자</small></div><div><b>${avgDone}</b><small>평균 완료 강의</small></div><div><b>${rows.filter(r=>r.n===total).length}</b><small>전체 완료</small></div></div>
+  <div class="rgrid"><div><b>${rows.length}</b><small>학습자</small></div><div><b>${rows.reduce((s,r)=>s+r.ans,0)}</b><small>푼 문제 합계</small></div><div><b>${avgDone}</b><small>평균 완료 강의</small></div></div>
   <div class="chips">${[['xp','XP순'],['done','진도순'],['recent','최근순'],['name','이름순']].map(([k,v])=>`<button class="chip ${sort===k?'on':''}" data-s="${k}">${v}</button>`).join('')}</div>
-  ${rows.map((r,i)=>`<details class="lrn"><summary><span class="who2"><b>${esc(r.name||r.email)}</b><small>${esc(r.email||'')} · ${fmt(r.t)}</small></span><span class="sc"><b>${r.n}/${total}</b><small>Lv.${Math.floor((r.xp||0)/100)+1} · 평균 ${r.avg}점</small></span></summary>
+  ${rows.map((r,i)=>`<details class="lrn"><summary><span class="who2"><b>${esc(r.name||r.email)}</b><small>${esc(r.email||'')} · ${fmt(r.t)}</small></span><span class="sc"><b>${r.n}/${total}</b><small>Lv.${Math.floor((r.xp||0)/100)+1} · 푼 문제 ${r.ans} · 정답률 ${r.ans?Math.round(r.cor/r.ans*100):0}%</small></span></summary>
    <div class="pbar"><i style="width:${r.n/total*100}%"></i></div>
-   <table class="mini"><tr><th>강의</th><th>최고 점수</th><th>별</th></tr>${LESSONS.map(l=>`<tr class="${r.done&&r.done[l.id]?'':'dim'}"><td>${esc(l.title)}</td><td>${r.best&&r.best[l.id]!=null?r.best[l.id]+'점':'-'}</td><td>${'★'.repeat((r.stars||{})[l.id]||0)}</td></tr>`).join('')}<tr><td>종합 문제</td><td>${r.best&&r.best.final!=null?r.best.final+'점':'-'}</td><td>${'★'.repeat((r.stars||{}).final||0)}</td></tr></table></details>`).join('')||'<p class="meta">아직 로그인한 학습자가 없어요.</p>'}
+   <table class="mini"><tr><th>강의</th><th>푼 문제</th><th>최고</th><th>별</th></tr>${[...LESSONS.map(l=>[l.id,l.title]),['final','종합 문제']].map(([k,t])=>{const T=r.tries[k];return `<tr class="${(r.done&&r.done[k])||T?'':'dim'}"><td>${esc(t)}</td><td>${T?`${T.c}/${T.a}`:'-'}</td><td>${r.best&&r.best[k]!=null?r.best[k]+'점':'-'}</td><td>${'★'.repeat((r.stars||{})[k]||0)}</td></tr>`}).join('')}</table></details>`).join('')||'<p class="meta">아직 로그인한 학습자가 없어요.</p>'}
   </div>`;
   document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{sessionStorage.setItem('as',b.dataset.s);admin()});
 }
