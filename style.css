@@ -253,3 +253,10 @@ table.mini{font-size:13px}table.mini td,table.mini th{min-width:0;padding:4px 6p
 .qaf .btn{min-height:auto}
 .tabs a{font-size:13px}
 button.back{background:none;border:0;padding:4px 0;font:inherit;font-size:13px;color:var(--mu);align-self:center}
+.qfig{margin:6px 0;background:#0a0820;border:1px solid var(--bd);border-radius:10px;padding:6px}.qfig-in{font-size:12px;color:var(--mu);text-align:center}.qfig img{display:block;width:100%;height:auto;max-height:420px;object-fit:contain}
+.msg.assistant{max-width:96%}
+/* 강의의 이전·다음 버튼은 화면 아래에 항상 고정 */
+.lessonwrap{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+.bar2{position:fixed;left:0;right:0;bottom:0;z-index:50;margin:0;padding:8px clamp(8px,3vw,24px) max(8px,env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--bd)}
+.slide{position:relative;z-index:0}
+.lane{z-index:1}

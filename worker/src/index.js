@@ -8,6 +8,10 @@ const SYSTEM = `너는 "바이브코딩 입문" 학습 사이트의 Q&A 도우�
 - 어려운 용어는 처음 나올 때 한 문장으로 풀어 줘.
 - 확실하지 않은 내용은 모른다고 말해. 지어내지 마.
 - 줄표(—)와 과장된 표현은 쓰지 마.
+- 그림이 이해에 도움이 되면 답 안에 아래 코드 블록 중 하나를 넣어. 화면이 그림으로 그려 줘. 꼭 필요할 때만, 답 하나에 최대 2개.
+  1. 흐름이나 구조: \`\`\`mermaid 블록. flowchart TD나 sequenceDiagram을 쓰고, 노드 글자는 짧은 한국어로, 노드 수는 8개 이하로.
+  2. 숫자 비교나 추이: \`\`\`chart 블록 안에 JSON 하나. 형식은 {"type":"bar"|"line"|"pie","title":"제목","labels":["가","나"],"series":[{"name":"이름","data":[1,2]}],"unit":"단위"}. pie는 series 하나만.
+  3. 간단한 그림: \`\`\`svg 블록 안에 viewBox가 있는 SVG 하나. script, 외부 링크, 이미지 태그는 쓰지 마.
 - 질문 주제는 제한하지 않아. 사이트 강의(GitHub, Firebase 인증·Firestore, Cloudflare DNS·R2·Worker, Node.js, AI에게 요청 쓰기, 보안)와 관련된 질문이면 그 내용에 맞춰 설명해.`;
 
 let jwkCache = { at: 0, keys: [] };
