@@ -337,11 +337,15 @@ const QA_URL='https://vibe-qa.totoriverce.workers.dev/ask';
 const qaLog=JSON.parse(sessionStorage.getItem('qa')||'[]');
 const saveQa=()=>sessionStorage.setItem('qa',JSON.stringify(qaLog.slice(-30)));
 function md(s){
-  // 답변의 간단한 마크다운(굵게, 코드, 목록, 줄바꿈)만 HTML로
+  // 답변의 간단한 마크다운과 그림 블록(mermaid, chart, svg)을 HTML로
+  const blocks=[];
+  s=String(s).replace(/```(mermaid|chart|svg)\s*\n([\s\S]*?)```/g,(m,lang,body)=>{blocks.push({lang,body:body.trim()});return `\u0000B${blocks.length-1}\u0000`});
   const lines=esc(s).split('\n');let out='',inCode=false,list=null;
   const inline=t=>t.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
   const close=()=>{if(list){out+=`</${list}>`;list=null}};
   for(const L of lines){
+    const bm=L.match(/^\u0000B(\d+)\u0000$/);
+    if(bm){close();const b=blocks[+bm[1]];out+=`<figure class="qfig" data-lang="${b.lang}" data-body="${esc(b.body).replace(/"/g,'&quot;')}"><div class="qfig-in">그림을 그리는 중이에요</div></figure>`;continue}
     if(/^```/.test(L)){close();out+=inCode?'</pre>':'<pre>';inCode=!inCode;continue}
     if(inCode){out+=L+'\n';continue}
     let m;
@@ -353,6 +357,49 @@ function md(s){
   }
   close();if(inCode)out+='</pre>';return out;
 }
+/* 그림 블록 그리기: mermaid는 필요할 때만 불러오고, 차트는 직접 SVG로, SVG는 img 안에서만 */
+let mermaidP=null;
+const unesc=s=>s.replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+const COLS=['#22d3ee','#f472b6','#fde047','#a78bfa','#a3e635','#fb923c'];
+function chartSvg(c){
+  const W=340,H=200,P={l:34,r:8,t:24,b:34},labels=(c.labels||[]).map(String),series=(c.series||[]).filter(x=>Array.isArray(x.data));
+  if(!labels.length||!series.length)throw new Error('empty');
+  const t=s=>esc(String(s).slice(0,24));
+  let g=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H+ (series.length>1?16:0)}" font-family="LevelUp,system-ui" font-size="10">`;
+  if(c.title)g+=`<text x="${W/2}" y="13" text-anchor="middle" fill="#ecebf7" font-size="12" font-weight="700">${t(c.title)}</text>`;
+  if(c.type==='pie'){
+    const d=series[0].data.map(Number),sum=d.reduce((a,b)=>a+(b>0?b:0),0)||1;let a0=-Math.PI/2;const cx=110,cy=H/2+8,r=70;
+    d.forEach((v,i)=>{const a1=a0+Math.max(0,v)/sum*Math.PI*2,large=a1-a0>Math.PI?1:0;
+      g+=`<path d="M${cx} ${cy}L${cx+r*Math.cos(a0)} ${cy+r*Math.sin(a0)}A${r} ${r} 0 ${large} 1 ${cx+r*Math.cos(a1)} ${cy+r*Math.sin(a1)}Z" fill="${COLS[i%6]}" stroke="#14122b"/>`;
+      g+=`<rect x="200" y="${40+i*18}" width="10" height="10" rx="2" fill="${COLS[i%6]}"/><text x="215" y="${49+i*18}" fill="#ecebf7">${t(labels[i]||'')} ${Math.round(v/sum*100)}%</text>`;a0=a1});
+    return g+'</svg>';
+  }
+  const all=series.flatMap(s=>s.data.map(Number)).filter(Number.isFinite),max=Math.max(0,...all)||1,min=Math.min(0,...all);
+  const iw=W-P.l-P.r,ih=H-P.t-P.b,y=v=>P.t+ih-(v-min)/(max-min||1)*ih,step=iw/labels.length;
+  for(let k=0;k<=4;k++){const v=min+(max-min)*k/4,yy=y(v);g+=`<line x1="${P.l}" x2="${W-P.r}" y1="${yy}" y2="${yy}" stroke="#33305f"/><text x="${P.l-4}" y="${yy+3}" text-anchor="end" fill="#a3a1c4">${Math.round(v*10)/10}</text>`}
+  labels.forEach((l,i)=>g+=`<text x="${P.l+step*i+step/2}" y="${H-P.b+14}" text-anchor="middle" fill="#a3a1c4">${t(l).slice(0,10)}</text>`);
+  series.forEach((s,si)=>{const col=COLS[si%6];
+    if(c.type==='line'){const pts=s.data.map((v,i)=>`${P.l+step*i+step/2},${y(+v)}`).join(' ');g+=`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.5"/>`+s.data.map((v,i)=>`<circle cx="${P.l+step*i+step/2}" cy="${y(+v)}" r="3" fill="${col}"/>`).join('')}
+    else{const bw=step*.7/series.length;s.data.forEach((v,i)=>{const x=P.l+step*i+step*.15+bw*si,yy=y(Math.max(+v,0)),h=Math.abs(y(+v)-y(0));g+=`<rect x="${x}" y="${+v>=0?yy:y(0)}" width="${bw-1}" height="${h}" rx="2" fill="${col}"/>`})}
+  });
+  if(series.length>1)series.forEach((s,si)=>g+=`<rect x="${P.l+si*90}" y="${H+3}" width="10" height="10" rx="2" fill="${COLS[si%6]}"/><text x="${P.l+si*90+14}" y="${H+12}" fill="#ecebf7">${t(s.name||'')}</text>`);
+  if(c.unit)g+=`<text x="${P.l}" y="${P.t-6}" fill="#a3a1c4">${t(c.unit)}</text>`;
+  return g+'</svg>';
+}
+const svgImg=svg=>`<img alt="그림" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}">`;
+async function renderFigs(root){
+  for(const f of root.querySelectorAll('figure.qfig:not([data-done])')){
+    f.dataset.done=1;const lang=f.dataset.lang,body=unesc(f.dataset.body),box=f.querySelector('.qfig-in');
+    try{
+      if(lang==='chart')box.innerHTML=svgImg(chartSvg(JSON.parse(body)));
+      else if(lang==='svg'){if(!/^<svg[\s>]/i.test(body)||/<script|on\w+=|href=|<image|<foreignObject/i.test(body))throw new Error('unsafe');const sv=body.includes('xmlns')?body:body.replace('<svg','<svg xmlns="http://www.w3.org/2000/svg"');box.innerHTML=svgImg(sv)}
+      else if(lang==='mermaid'){
+        mermaidP=mermaidP||import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(m=>{m.default.initialize({startOnLoad:false,securityLevel:'strict',theme:'dark',fontFamily:'LevelUp,system-ui',themeVariables:{primaryColor:'#24224a',primaryBorderColor:'#22d3ee',primaryTextColor:'#ecebf7',lineColor:'#7dd3fc',fontSize:'14px'}});return m.default});
+        const M=await mermaidP;const {svg}=await M.render('mm'+Math.random().toString(36).slice(2),body);box.innerHTML=svgImg(svg);
+      }
+    }catch(e){box.innerHTML=`<pre>${esc(body)}</pre>`}
+  }
+}
 function qa(){
   const A=window.VIBE_AUTH,u=A&&A.user;
   const ex=['Firebase랑 Firestore는 뭐가 달라요?','GitHub Pages가 안 열려요. 뭘 확인해야 해요?','AI 키는 왜 화면 코드에 넣으면 안 돼요?','Worker와 Node 서버 중 뭘 써야 해요?'];
@@ -361,7 +408,7 @@ function qa(){
   <div id="qalist" class="qalist">${qaLog.length?'':`<div class="qaex">${ex.map(e=>`<button class="chip" data-ex="${esc(e)}">${esc(e)}</button>`).join('')}</div>`}${qaLog.map(m=>`<div class="msg ${m.role}">${m.role==='user'?esc(m.content).replace(/\n/g,'<br>'):md(m.content)}</div>`).join('')}</div>
   <form id="qaf" class="qaf"><textarea id="qin" rows="2" maxlength="1500" placeholder="${u?'질문을 입력해요':'로그인하면 질문할 수 있어요'}" ${u?'':'disabled'}></textarea><button class="btn" id="qsend" ${u?'':'disabled'}>보내기</button></form>
   ${qaLog.length?'<button class="back" id="qclear">대화 지우기</button>':''}</div>`;
-  bindAcct();
+  bindAcct();renderFigs($('#qalist'));
   const list=$('#qalist');list.scrollTop=list.scrollHeight;$('#main').scrollTop=$('#main').scrollHeight;
   document.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{if(!u){VIBE_AUTH.login();return}$('#qin').value=b.dataset.ex;$('#qin').focus()});
   const c=$('#qclear');if(c)c.onclick=()=>{qaLog.length=0;saveQa();qa()};
