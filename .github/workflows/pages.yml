@@ -29,6 +29,8 @@ jobs:
           BUILD="${GITHUB_SHA::8}"
           sed -i -E "s#(src|href)=\"([a-z_]+\.(js|css))(\?v=[0-9a-z]+)?\"#\1=\"\2?v=$BUILD\"#g" index.html
           grep -c "v=$BUILD" index.html
+          echo "{\"v\":\"$BUILD\"}" > version.json
+          cat version.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
