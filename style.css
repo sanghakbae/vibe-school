@@ -236,3 +236,20 @@ table.mini{font-size:13px}table.mini td,table.mini th{min-width:0;padding:4px 6p
 .pc2{display:flex;flex-direction:column;align-items:center;background:var(--card);border:2px solid var(--bd);border-radius:10px;padding:4px 2px;color:var(--tx);font:inherit;font-size:12px}
 .pc2 img{width:100%;height:52px;object-fit:contain}
 .pc2.on{border-color:var(--cy);background:#22d3ee14}
+/* Q&A */
+.qawrap{display:flex;flex-direction:column;min-height:100%}
+.qalist{flex:1;display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.qaex{display:flex;flex-direction:column;align-items:flex-start;gap:5px}.qaex .chip{white-space:normal;text-align:left;min-height:36px}
+.msg{max-width:88%;padding:6px 10px;border-radius:12px;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+.msg p{margin:.25em 0}.msg ul,.msg ol{margin:.25em 0;padding-left:1.2em}
+.msg code{background:#0a0820;padding:0 4px;border-radius:4px;font-size:13.5px}
+.msg pre{background:#0a0820;padding:6px 8px;border-radius:8px;overflow-x:auto;font-size:13px;white-space:pre}
+.msg.user{align-self:flex-end;background:var(--vi);color:#fff;border-bottom-right-radius:4px}
+.msg.assistant{align-self:flex-start;background:var(--card);border:1px solid var(--bd);border-bottom-left-radius:4px}
+.msg.wait{color:var(--mu);animation:blink 1.2s infinite}@keyframes blink{50%{opacity:.45}}
+.qaf{position:sticky;bottom:0;display:flex;gap:6px;padding:6px 0;background:var(--bg)}
+.qaf textarea{flex:1;resize:none;border:2px solid var(--bd);border-radius:11px;background:var(--card);color:var(--tx);font:inherit;font-size:16px;padding:6px 9px}
+.qaf textarea:focus{outline:none;border-color:var(--cy)}
+.qaf .btn{min-height:auto}
+.tabs a{font-size:13px}
+button.back{background:none;border:0;padding:4px 0;font:inherit;font-size:13px;color:var(--mu);align-self:center}

@@ -1,0 +1,88 @@
+// Q&A 중계 Worker: Firebase 로그인 토큰과 요청 사이트를 확인한 뒤 Claude API에 대신 묻는다
+const ORIGINS = ["https://vibe.sanghak.kr", "http://localhost:5391", "http://127.0.0.1:5391"];
+const JWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+
+const SYSTEM = `너는 "바이브코딩 입문" 학습 사이트의 Q&A 도우미야. 질문자는 대부분 개발을 처음 배우는 사람이야.
+- 한국어로, "~어요/~예요" 말투로 답해.
+- 짧고 정확하게 답해. 가장 중요한 답부터 말하고, 보통 600자 안쪽으로 끝내. 필요하면 단계를 번호로 나눠.
+- 어려운 용어는 처음 나올 때 한 문장으로 풀어 줘.
+- 확실하지 않은 내용은 모른다고 말해. 지어내지 마.
+- 줄표(—)와 과장된 표현은 쓰지 마.
+- 질문 주제는 제한하지 않아. 사이트 강의(GitHub, Firebase 인증·Firestore, Cloudflare DNS·R2·Worker, Node.js, AI에게 요청 쓰기, 보안)와 관련된 질문이면 그 내용에 맞춰 설명해.`;
+
+let jwkCache = { at: 0, keys: [] };
+
+function cors(origin) {
+  const ok = ORIGINS.includes(origin) ? origin : ORIGINS[0];
+  return {
+    "Access-Control-Allow-Origin": ok,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin"
+  };
+}
+const json = (body, status, origin) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...cors(origin) } });
+
+const b64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+
+async function verifyFirebase(token, project) {
+  const [h, p, s] = (token || "").split(".");
+  if (!s) throw new Error("no token");
+  const head = JSON.parse(new TextDecoder().decode(b64u(h)));
+  const body = JSON.parse(new TextDecoder().decode(b64u(p)));
+  const now = Math.floor(Date.now() / 1000);
+  if (head.alg !== "RS256") throw new Error("alg");
+  if (body.aud !== project || body.iss !== `https://securetoken.google.com/${project}`) throw new Error("aud");
+  if (!(body.exp > now) || !(body.iat <= now + 300) || !body.sub) throw new Error("exp");
+  if (Date.now() - jwkCache.at > 3600e3) {
+    const r = await fetch(JWKS);
+    jwkCache = { at: Date.now(), keys: (await r.json()).keys || [] };
+  }
+  const jwk = jwkCache.keys.find(k => k.kid === head.kid);
+  if (!jwk) throw new Error("kid");
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64u(s), new TextEncoder().encode(`${h}.${p}`));
+  if (!ok) throw new Error("sig");
+  return body;
+}
+
+export default {
+  async fetch(req, env) {
+    const origin = req.headers.get("Origin") || "";
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
+    if (req.method !== "POST" || new URL(req.url).pathname !== "/ask") return json({ error: "not found" }, 404, origin);
+    if (!ORIGINS.includes(origin)) return json({ error: "origin" }, 403, origin);
+
+    let user;
+    try { user = await verifyFirebase((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), env.FIREBASE_PROJECT); }
+    catch { return json({ error: "login", message: "로그인이 필요해요." }, 401, origin); }
+
+    let data;
+    try { data = await req.json(); } catch { return json({ error: "bad" }, 400, origin); }
+    const q = String(data.q || "").trim();
+    if (!q || q.length > 1500) return json({ error: "bad", message: "질문은 1~1500자로 써 주세요." }, 400, origin);
+    const history = Array.isArray(data.history) ? data.history.slice(-6) : [];
+    const context = String(data.context || "").slice(0, 3000);
+
+    const messages = [];
+    for (const m of history) {
+      if ((m.role === "user" || m.role === "assistant") && typeof m.content === "string") messages.push({ role: m.role, content: m.content.slice(0, 2000) });
+    }
+    while (messages.length && messages[0].role !== "user") messages.shift();
+    messages.push({ role: "user", content: (context ? `[지금 보고 있는 강의]\n${context}\n\n[질문]\n` : "") + q });
+
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: env.MODEL, max_tokens: 2500, system: SYSTEM, messages })
+    });
+    if (!r.ok) {
+      return json({ error: "upstream", message: "답변을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요." }, 502, origin);
+    }
+    const out = await r.json();
+    const a = (out.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
+    return json({ a }, 200, origin);
+  }
+};

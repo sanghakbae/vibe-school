@@ -40,6 +40,7 @@ window.VIBE_AUTH = {
     catch (e) { if (/popup|cancelled-popup|operation-not-supported/i.test(e.code || "")) await signInWithRedirect(auth, p); else alert("로그인하지 못했어요. " + (e.code || "")); }
   },
   async logout() { await signOut(auth); },
+  async token() { return auth.currentUser ? auth.currentUser.getIdToken() : ''; },
   // app.js의 save()가 부를 때마다 3초 뒤 한 번만 올린다
   queue() { if (!auth.currentUser) return; clearTimeout(timer); timer = setTimeout(() => push().catch(() => {}), 3000); },
   async list() {

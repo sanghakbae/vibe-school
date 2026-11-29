@@ -78,7 +78,7 @@ function bindTts(get){
 function chrome(cur){
   const L=level(),into=st.xp%100;
   $('#top').innerHTML=`<a class="brand" href="#/">바이브코딩 입문</a><div class="hud"><span class="chip-s">연속 ${streakNow()}일</span><span class="lvl">Lv.${L}</span><div class="xpbar"><i style="width:${into}%"></i></div></div>`;
-  const tabs=[['home','강의','#/'],['projects','프로젝트','#/projects'],['final','종합문제','#/final'],['me','내 기록','#/me']];
+  const tabs=[['home','강의','#/'],['projects','프로젝트','#/projects'],['qa','Q&A','#/qa'],['final','종합문제','#/final'],['me','내 기록','#/me']];
   if(window.VIBE_AUTH&&VIBE_AUTH.isAdmin)tabs.push(['admin','관리','#/admin']);
   $('#side').innerHTML=tabs.map(t=>`<a href="${t[2]}" class="${(cur===t[0]||(t[0]==='home'&&LESSONS.some(l=>l.id===cur)))?'on':''}">${t[1]}</a>`).join('');
 }
@@ -332,13 +332,62 @@ async function admin(){
   document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{sessionStorage.setItem('as',b.dataset.s);admin()});
 }
 
+/* Q&A: Worker가 로그인 토큰을 확인하고 Claude에게 대신 묻는다 */
+const QA_URL='https://vibe-qa.totoriverce.workers.dev/ask';
+const qaLog=JSON.parse(sessionStorage.getItem('qa')||'[]');
+const saveQa=()=>sessionStorage.setItem('qa',JSON.stringify(qaLog.slice(-30)));
+function md(s){
+  // 답변의 간단한 마크다운(굵게, 코드, 목록, 줄바꿈)만 HTML로
+  const lines=esc(s).split('\n');let out='',inCode=false,list=null;
+  const inline=t=>t.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
+  const close=()=>{if(list){out+=`</${list}>`;list=null}};
+  for(const L of lines){
+    if(/^```/.test(L)){close();out+=inCode?'</pre>':'<pre>';inCode=!inCode;continue}
+    if(inCode){out+=L+'\n';continue}
+    let m;
+    if(m=L.match(/^\s*[-*]\s+(.*)/)){if(list!=='ul'){close();out+='<ul>';list='ul'}out+=`<li>${inline(m[1])}</li>`;continue}
+    if(m=L.match(/^\s*\d+[.)]\s+(.*)/)){if(list!=='ol'){close();out+='<ol>';list='ol'}out+=`<li>${inline(m[1])}</li>`;continue}
+    close();
+    if(m=L.match(/^#{1,4}\s+(.*)/)){out+=`<p><b>${inline(m[1])}</b></p>`;continue}
+    if(L.trim())out+=`<p>${inline(L)}</p>`;
+  }
+  close();if(inCode)out+='</pre>';return out;
+}
+function qa(){
+  const A=window.VIBE_AUTH,u=A&&A.user;
+  const ex=['Firebase랑 Firestore는 뭐가 달라요?','GitHub Pages가 안 열려요. 뭘 확인해야 해요?','AI 키는 왜 화면 코드에 넣으면 안 돼요?','Worker와 Node 서버 중 뭘 써야 해요?'];
+  $('#main').innerHTML=`<div class="wrap qawrap"><h1>Q&A</h1><p class="meta">궁금한 것을 물어보면 Claude가 답해요. 강의와 관계없는 질문도 돼요.</p>
+  ${u?'':acct()}
+  <div id="qalist" class="qalist">${qaLog.length?'':`<div class="qaex">${ex.map(e=>`<button class="chip" data-ex="${esc(e)}">${esc(e)}</button>`).join('')}</div>`}${qaLog.map(m=>`<div class="msg ${m.role}">${m.role==='user'?esc(m.content).replace(/\n/g,'<br>'):md(m.content)}</div>`).join('')}</div>
+  <form id="qaf" class="qaf"><textarea id="qin" rows="2" maxlength="1500" placeholder="${u?'질문을 입력해요':'로그인하면 질문할 수 있어요'}" ${u?'':'disabled'}></textarea><button class="btn" id="qsend" ${u?'':'disabled'}>보내기</button></form>
+  ${qaLog.length?'<button class="back" id="qclear">대화 지우기</button>':''}</div>`;
+  bindAcct();
+  const list=$('#qalist');list.scrollTop=list.scrollHeight;$('#main').scrollTop=$('#main').scrollHeight;
+  document.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{if(!u){VIBE_AUTH.login();return}$('#qin').value=b.dataset.ex;$('#qin').focus()});
+  const c=$('#qclear');if(c)c.onclick=()=>{qaLog.length=0;saveQa();qa()};
+  const inp=$('#qin');if(inp)inp.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#qaf').requestSubmit()}};
+  $('#qaf').onsubmit=async e=>{
+    e.preventDefault();const q=$('#qin').value.trim();if(!q||!u)return;
+    const history=qaLog.slice(-6);qaLog.push({role:'user',content:q});saveQa();qa();
+    const box=$('#qalist');box.insertAdjacentHTML('beforeend','<div class="msg assistant wait">답변을 만드는 중이에요</div>');$('#main').scrollTop=$('#main').scrollHeight;
+    $('#qin').disabled=true;$('#qsend').disabled=true;
+    let ans;
+    try{
+      const tok=await VIBE_AUTH.token();
+      const r=await fetch(QA_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({q,history})});
+      const d=await r.json();ans=r.ok?d.a:(d.message||'답변을 받지 못했어요.');
+    }catch(err){ans='연결하지 못했어요. 인터넷 연결을 확인하고 다시 보내 주세요.'}
+    qaLog.push({role:'assistant',content:ans});saveQa();qa();
+  };
+}
+
 function route(){
   if(!/^#\/l\//.test(location.hash))TTS.stop();
   const [,a,b,c]=(location.hash||'#/').split('/');
-  chrome(a==='l'||a==='q'?b:a==='projects'||a==='p'?'projects':a==='final'?'final':a==='me'?'me':a==='admin'?'admin':'home');
+  chrome(a==='l'||a==='q'?b:a==='projects'||a==='p'?'projects':a==='final'?'final':a==='me'?'me':a==='admin'?'admin':a==='qa'?'qa':'home');
   document.body.classList.toggle('focus',a==='l'||a==='q');
   $('#main').scrollTop=0;
-  if(a==='l')lesson(b,+c||0);else if(a==='q')quiz(b);else if(a==='projects')projects();else if(a==='p')project(+b);else if(a==='final')quiz('final');else if(a==='me')me();else if(a==='admin')admin();else home();
+  if(a==='l')lesson(b,+c||0);else if(a==='q')quiz(b);else if(a==='projects')projects();else if(a==='p')project(+b);else if(a==='final')quiz('final');else if(a==='me')me();else if(a==='admin')admin();else if(a==='qa')qa();else home();
 }
 document.addEventListener('click',e=>{const c=e.target.closest('[data-copy]');if(c){navigator.clipboard.writeText(c.parentElement.innerText.replace(/^복사\s*/,'').replace(/^.*\n/,''));c.textContent='복사됨';setTimeout(()=>c.textContent='복사',1200)}});
 window.VIBE={st,saveLocal,refresh(){const h=location.hash;if(!/^#\/(l|q)\//.test(h))route();else chrome(h.split('/')[2])}};
