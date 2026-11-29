@@ -21,12 +21,12 @@ const PROJECTS=[
 ];
 const TAGS={gh:'GitHub',auth:'Firebase 인증',db:'Firestore',dns:'Cloudflare DNS',r2:'Cloudflare R2',worker:'Worker',node:'Node'};
 const FINAL=[
-{q:'AI 키를 감춰야 하는 앱(Math Arena)에서 "중계"를 맡는 것은?',o:['Cloudflare Pages Functions(Worker 계열)','GitHub Pages','DNS'],a:0,e:'앱은 중계 서버만 부르고, 키는 서버 뒤에 있어요.'},
-{q:'여러 명이 함께 노는 Eldoria에서 "반칙 판정"은 어디서 해야 하나요?',o:['사용자 화면','Node 서버','R2'],a:1,e:'화면에 규칙을 두면 속이기 쉬워요. 서버가 심판이에요.'},
-{q:'사진 갤러리가 "사진 파일"을 둘 곳으로 알맞은 것은?',o:['R2','DNS','GitHub 이슈'],a:0,e:'큰 파일은 창고(R2)에 둬요.'},
-{q:'MLB 타율왕 예측이 매시간 기록을 모을 때 쓰는 것은?',o:['GitHub Actions','Firebase Auth','DNS'],a:0,e:'정해진 시간에 도는 자동 작업이에요.'},
-{q:'baseball.sanghak.kr 같은 이름이 사이트로 이어지게 하는 것은?',o:['Cloudflare DNS','Firestore 보안 규칙','Node'],a:0,e:'DNS가 이름을 주소에 연결해요.'},
-{q:'Google 로그인 후 내 기록만 열리게 하려면?',o:['Firebase Auth + Firestore 보안 규칙','R2 + DNS','Worker만'],a:0,e:'Auth가 신원을, 규칙이 권한을 맡아요.'},
-{q:'Node 서버와 Worker 중 "요청이 올 때만 실행"되는 것은?',o:['Node 서버','Worker'],a:1,e:'Worker는 요청 때만 실행돼요. Node 서버는 계속 켜져 있어요.'},
-{q:'오늘 어땠어?가 서버로 보내는 것은?',o:['일기 전체','이용자 수 같은 숫자만','사진'],a:1,e:'민감한 기록은 기기 안에 두고 숫자만 받아요.'}
+{q:'AI 키를 감춰야 하는 앱(Math Arena)에서 "중계"를 맡는 것은?',o:['GitHub Pages','Cloudflare DNS','화면의 자바스크립트','Pages Functions'],a:3,e:'앱은 중계 서버만 부르고, 키는 서버 뒤에 있어요.',d:2},
+{q:'여러 명이 함께 노는 Eldoria에서 "반칙 판정"은 어디서 해야 하나요?',o:['사용자 화면','R2','Node 서버'],a:2,e:'화면에 규칙을 두면 속이기 쉬워요. 서버가 심판이에요.',d:1},
+{q:'사진 갤러리에서 "어떤 사진이 어디 있는지" 목록은 어디에 두나요?',o:['Firestore','DNS','GitHub 이슈'],a:0,e:'파일은 창고(R2)에, 목록은 장부(Firestore)에 둬요.',d:2},
+{q:'MLB 타율왕 예측이 매시간 기록을 모을 때 쓰는 것은?',o:['Firebase Auth','Cloudflare DNS','Firestore 보안 규칙','GitHub Actions'],a:3,e:'정해진 시간에 도는 자동 작업이에요.',d:2},
+{q:'baseball.sanghak.kr 같은 이름이 사이트로 이어지게 하는 것은?',o:['Firestore 보안 규칙','Node 서버','Cloudflare DNS'],a:2,e:'DNS가 이름을 주소에 연결해요.',d:1},
+{q:'Google 로그인 후 내 기록만 열리게 하려면?',o:['Firebase Auth + 보안 규칙','R2 + DNS','Pages + Actions'],a:0,e:'Auth가 신원을, 규칙이 권한을 맡아요.',d:2},
+{q:'Node 서버와 Worker 중 "요청이 올 때만 실행"되는 것은?',o:['Node 서버','Worker','WebSocket 연결'],a:1,e:'Worker는 요청 때만 실행돼요. Node 서버는 계속 켜져 있어요.',d:1},
+{q:'오늘 어땠어?가 서버로 보내는 것은?',o:['일기 전체','사진','위치 기록','이용자 수 숫자만'],a:3,e:'민감한 기록은 기기 안에 두고 숫자만 받아요.',d:2}
 ];
