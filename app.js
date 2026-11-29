@@ -441,5 +441,20 @@ function route(){
   if(a==='l')lesson(b,+c||0);else if(a==='q')quiz(b);else if(a==='projects')projects();else if(a==='p')project(+b);else if(a==='final')quiz('final');else if(a==='me')me();else if(a==='admin')admin();else if(a==='qa')qa();else home();
 }
 document.addEventListener('click',e=>{const c=e.target.closest('[data-copy]');if(c){navigator.clipboard.writeText(c.parentElement.innerText.replace(/^복사\s*/,'').replace(/^.*\n/,''));c.textContent='복사됨';setTimeout(()=>c.textContent='복사',1200)}});
+
+/* 새 버전 알림: 배포 때 만든 version.json과 지금 불러온 버전이 다르면 업데이트 버튼을 띄운다 */
+const BUILD=((document.querySelector('script[src*="app.js"]')||{}).src||'').match(/[?&]v=([^&]+)/)?.[1]||'';
+let updShown=false;
+async function checkUpdate(){
+  if(updShown||!BUILD)return;
+  try{
+    const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;
+    const {v}=await r.json();
+    if(v&&v!==BUILD){updShown=true;const b=document.createElement('button');b.className='updbar';b.textContent='새 버전이 나왔어요. 눌러서 업데이트';b.onclick=()=>{const u=new URL(location.href);u.searchParams.set('u',Date.now());location.replace(u.toString())};document.body.appendChild(b)}
+  }catch(e){}
+}
+setInterval(checkUpdate,60000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
+setTimeout(checkUpdate,3000);
 window.VIBE={st,saveLocal,refresh(){const h=location.hash;if(!/^#\/(l|q)\//.test(h))route();else chrome(h.split('/')[2])}};
 addEventListener('hashchange',route);route();
