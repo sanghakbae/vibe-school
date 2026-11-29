@@ -27,7 +27,8 @@ jobs:
       - name: Stamp build id into script URLs
         run: |
           BUILD="${GITHUB_SHA::8}"
-          sed -i -E "s#src=\"([a-z_]+\.js)\"#src=\"\1?v=$BUILD\"#g; s#href=\"style.css\"#href=\"style.css?v=$BUILD\"#" index.html
+          sed -i -E "s#(src|href)=\"([a-z_]+\.(js|css))(\?v=[0-9a-z]+)?\"#\1=\"\2?v=$BUILD\"#g" index.html
+          grep -c "v=$BUILD" index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

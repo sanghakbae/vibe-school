@@ -1,82 +1,231 @@
-// 화면 동작: 해시 라우팅, 강의 읽기 → 문제 풀이 → 완료 기록(localStorage)
+// 화면 동작: 학습 지도, 카드형 강의, 게임형 문제 풀이, XP와 연속 학습 기록(localStorage)
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+// 본문용: '예:', '예를 들어'로 시작하는 예시는 항상 새 줄로
+const tx=s=>esc(s).replace(/[,.]?\s*(예:|예시:|예를 들어|예컨대)\s*/g,(m,w)=>`<span class="ex"><b>${w.replace(/:$/,'')}</b> `).replace(/(<span class="ex">[\s\S]*)$/,'$1</span>');
 const LV=['','기초','중급','고급','전문가'];
-const KEY='vibe-school-v1';
-const st=JSON.parse(localStorage.getItem(KEY)||'{"done":{},"best":{}}');
-const save=()=>localStorage.setItem(KEY,JSON.stringify(st));
-
-function side(cur){
-  const tabs=[['home','','강의','#/'],['projects','','프로젝트','#/projects'],['final','','종합문제','#/final'],['pdf','','원본자료','assets/architecture.pdf']];
-  $('#side').innerHTML=tabs.map(t=>`<a href="${t[3]}" ${t[0]==='pdf'?'target="_blank"':''} class="${(cur===t[0]||(t[0]==='home'&&LESSONS.some(l=>l.id===cur)))?'on':''}">${t[2]}</a>`).join('');
-  const n=LESSONS.filter(l=>st.done[l.id]).length+(st.done.final?1:0),t=LESSONS.length+1;
-  $('#progText').textContent=n+'/'+t;$('#progBar').style.width=(n/t*100)+'%';
+const TITLES=['견습 드라이버','신입 드라이버','주행 드라이버','범퍼 마스터','서킷 챔피언','전설의 드라이버'];
+const KEY='vibe-school-v2';
+const st=Object.assign({done:{},best:{},stars:{},xp:0,days:0,last:'',sound:1},JSON.parse(localStorage.getItem(KEY)||'{}'));
+const saveLocal=()=>localStorage.setItem(KEY,JSON.stringify(st));
+const save=()=>{saveLocal();window.VIBE_AUTH&&window.VIBE_AUTH.queue()};
+const CHARS={raccoon:'너구리',fox:'여우',rabbit:'토끼',penguin:'펭귄',owl:'부엉이',lion:'사자',elephant:'코끼리',hedgehog:'고슴도치',sheep:'양',crocodile:'악어'};
+const me_=()=>CHARS[st.char]?st.char:'raccoon';
+const charImg=(mood='')=>`<img class="chr ${mood}" src="assets/chars/${me_()}.webp" alt="${CHARS[me_()]}">`;
+const art=(g,k)=>(typeof ART!=='undefined'&&ART[g]&&ART[g][k])||'';
+const level=()=>Math.floor(st.xp/100)+1;
+const title=()=>TITLES[Math.min(TITLES.length-1,Math.floor((level()-1)/2))];
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
+function touchDay(){
+  const t=today();if(st.last===t)return;
+  const y=new Date();y.setDate(y.getDate()-1);const ys=y.getFullYear()+'-'+(y.getMonth()+1)+'-'+y.getDate();
+  st.days=st.last===ys?st.days+1:1;st.last=t;save();
 }
-const cmp=b=>`<table><tr>${b.head.map(x=>`<th>${esc(x)}</th>`).join('')}</tr>${b.rows.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</table>`;
+const streakNow=()=>{const y=new Date();y.setDate(y.getDate()-1);const ys=y.getFullYear()+'-'+(y.getMonth()+1)+'-'+y.getDate();return(st.last===today()||st.last===ys)?st.days:0};
+
+/* 효과음과 진동 */
+let AC;
+function beep(f,d,type='sine',v=.08,at=0){if(!st.sound)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=f;g.gain.value=v;o.connect(g);g.connect(AC.destination);const t=AC.currentTime+at;g.gain.exponentialRampToValueAtTime(.0001,t+d);o.start(t);o.stop(t+d)}catch(e){}}
+const sfx={ok(){beep(660,.12,'triangle');beep(880,.16,'triangle',.08,.1)},bad(){beep(160,.22,'sawtooth',.06);navigator.vibrate&&navigator.vibrate(60)},win(){[523,659,784,1046].forEach((f,i)=>beep(f,.18,'triangle',.08,i*.12))},tap(){beep(440,.05,'sine',.04)}};
+function confetti(n=36){
+  const box=document.createElement('div');box.className='confetti';
+  const cols=['#22d3ee','#f472b6','#fde047','#a78bfa','#a3e635','#fb923c'];
+  for(let i=0;i<n;i++){const s=document.createElement('i');s.style.cssText=`left:${Math.random()*100}%;background:${cols[i%6]};animation-delay:${Math.random()*.3}s;animation-duration:${1+Math.random()*1.2}s;transform:rotate(${Math.random()*360}deg)`;box.appendChild(s)}
+  document.body.appendChild(box);setTimeout(()=>box.remove(),2600);
+}
+
+
+/* 음성으로 읽기: 브라우저 내장 한국어 음성(Web Speech API) */
+const TTS={on:false,q:[],i:0,voice:null,
+  ok:()=>'speechSynthesis' in window,
+  // 장난용 음성(Eddy, Grandpa 등)은 빼고 자연스러운 음성부터 고른다
+  list(){const bad=/Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley|Bad News|Bubbles|Jester|Organ|Whisper|Zarvox|Trinoids|Albert|Bells|Boing|Cellos|Wobble|Superstar|Ralph|Fred|Junior|Kathy/i;
+    const score=x=>(/Google/i.test(x.name)?50:0)+(/Premium|Enhanced|고품질|향상/i.test(x.name)?40:0)+(/Natural|Neural|Online/i.test(x.name)?45:0)+(/Yuna|유나|SunHi|InJoon|Hyunsu/i.test(x.name)?20:0)+(x.localService?0:5);
+    return speechSynthesis.getVoices().filter(x=>/^ko/i.test(x.lang)&&!bad.test(x.name)).sort((p,q)=>score(q)-score(p))},
+  pick(){const v=this.list();this.voice=v.find(x=>x.voiceURI===st.voice)||v[0]||null},
+  stop(){this.on=false;try{speechSynthesis.cancel()}catch(e){}document.querySelectorAll('.reading').forEach(e=>e.classList.remove('reading'));const b=$('#tts');if(b){b.classList.remove('on');b.textContent='듣기'}},
+  play(items){this.stop();if(!this.ok()||!items.length)return;this.pick();this.q=items;this.i=0;this.on=true;const b=$('#tts');if(b){b.classList.add('on');b.textContent='멈춤'}this.next()},
+  next(){if(!this.on)return;
+    if(this.q[this.i]&&this.q[this.i].keep){}else document.querySelectorAll('.reading').forEach(e=>e.classList.remove('reading'));
+    if(this.i>=this.q.length){const nx=$('#next');if(nx&&this.on){st.autoread=1;nx.click();return}this.stop();return}
+    const it=this.q[this.i++];if(it.el){it.el.classList.add('reading');it.el.scrollIntoView({block:'nearest',behavior:'smooth'})}
+    const parts=it.t.replace(/[→]/g,', ').replace(/\bvs\b/g,'대').split(/(?<=[.?!요다])\s+/).filter(Boolean);
+    if(parts.length>1){this.q.splice(this.i,0,...parts.slice(1).map(t=>({el:it.el,t,keep:1})));}
+    const u=new SpeechSynthesisUtterance(parts[0]||it.t);u.lang='ko-KR';if(this.voice)u.voice=this.voice;u.rate=st.rate||1;
+    u.onend=()=>this.next();u.onerror=()=>this.next();speechSynthesis.speak(u)}
+};
+if(TTS.ok()&&speechSynthesis.onvoiceschanged!==undefined)speechSynthesis.onvoiceschanged=()=>TTS.pick();
+function readable(root){
+  const out=[];
+  root.querySelectorAll('.lhero h1,.slide>h2,.slide>p,.slide>ul.l>li,.slide>.call,.slide>.flow>.node,.slide>.prompt,.slide>.tbl,.slide>figure.dg,.slide>.sim').forEach(el=>{
+    let t;
+    if(el.matches('figure.dg'))t=(el.querySelector('figcaption')?.textContent||'')+'. 그림이에요. '+[...el.querySelectorAll('.dn b')].map(b=>b.textContent).join(', ')+'. '+(el.querySelector('.dgnote')?.textContent||'');
+    else if(el.matches('.tbl'))t=[...el.querySelectorAll('tr')].slice(1).map(tr=>{const h=[...el.querySelectorAll('th')].map(x=>x.textContent);return [...tr.children].map((td,i)=>(i&&h[i]?h[i]+', ':'')+td.textContent).join(', ')}).join('. ');
+    else if(el.matches('.prompt'))t='예시 요청이에요. '+el.innerText.replace(/^복사\s*/,'');
+    else if(el.matches('.sim'))t='실습이에요. 상황을 고르고 다음 단계 버튼을 누르면 한 단계씩 보여요.';
+    else t=el.innerText;
+    t=t.replace(/\s+/g,' ').trim();if(t)out.push({el,t});
+  });return out;
+}
+const ttsBtn=()=>TTS.ok()?`<button class="ttsb" id="tts">듣기</button><button class="ttsb rate" id="voice">목소리</button><button class="ttsb rate" id="rate">${(st.rate||1).toFixed(2).replace(/0$/,'')}배</button>`:'';
+function bindTts(get){
+  const b=$('#tts');if(!b)return;b.onclick=()=>{if(TTS.on)TTS.stop();else TTS.play(get())};
+  const vb=$('#voice');if(vb)vb.onclick=()=>{const v=TTS.list();if(!v.length){alert('이 기기에 한국어 음성이 없어요.');return}const i=(v.findIndex(x=>x.voiceURI===(TTS.voice&&TTS.voice.voiceURI))+1)%v.length;st.voice=v[i].voiceURI;save();TTS.voice=v[i];vb.textContent=v[i].name.replace(/\s*\(.*\)/,'').slice(0,8);const s=new SpeechSynthesisUtterance('이 목소리로 읽어요.');s.lang='ko-KR';s.voice=v[i];s.rate=st.rate||1;speechSynthesis.cancel();speechSynthesis.speak(s)};
+  const r=$('#rate');if(r)r.onclick=()=>{const R=[1,1.25,1.5,0.8];st.rate=R[(R.indexOf(st.rate||1)+1)%R.length];save();r.textContent=st.rate.toFixed(2).replace(/0$/,'')+'배';if(TTS.on){TTS.play(get().slice(Math.max(0,TTS.i-1)))}};
+}
+
+/* 상단 바와 하단 탭 */
+function chrome(cur){
+  const L=level(),into=st.xp%100;
+  $('#top').innerHTML=`<a class="brand" href="#/">바이브코딩 입문</a><div class="hud"><span class="chip-s">연속 ${streakNow()}일</span><span class="lvl">Lv.${L}</span><div class="xpbar"><i style="width:${into}%"></i></div></div>`;
+  const tabs=[['home','강의','#/'],['projects','프로젝트','#/projects'],['final','종합문제','#/final'],['me','내 기록','#/me']];
+  if(window.VIBE_AUTH&&VIBE_AUTH.isAdmin)tabs.push(['admin','관리','#/admin']);
+  $('#side').innerHTML=tabs.map(t=>`<a href="${t[2]}" class="${(cur===t[0]||(t[0]==='home'&&LESSONS.some(l=>l.id===cur)))?'on':''}">${t[1]}</a>`).join('');
+}
+
+/* 블록 렌더링 */
+const cmp=b=>`<div class="tbl"><table><tr>${b.head.map(x=>`<th>${esc(x)}</th>`).join('')}</tr>${b.rows.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</table></div>`;
 function block(b){
   switch(b.t){
     case 'h':return `<h2>${esc(b.x)}</h2>`;
-    case 'p':return `<p>${esc(b.x)}</p>`;
-    case 'tip':return `<div class="tip">${esc(b.x)}</div>`;
-    case 'warn':return `<div class="warn">${esc(b.x)}</div>`;
-    case 'ok':return `<div class="ok">${esc(b.x)}</div>`;
-    case 'list':return `<ul class="l">${b.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`;
+    case 'p':return `<p>${tx(b.x)}</p>`;
+    case 'tip':return `<div class="call tip"><b>알아 두기</b>${tx(b.x)}</div>`;
+    case 'warn':return `<div class="call warn"><b>주의</b>${tx(b.x)}</div>`;
+    case 'ok':return `<div class="call ok"><b>이렇게 해요</b>${tx(b.x)}</div>`;
+    case 'list':return `<ul class="l">${b.items.map(i=>`<li>${tx(i)}</li>`).join('')}</ul>`;
     case 'cmp':return cmp(b);
-    case 'flow':return `<div class="flow">${b.items.map((n,i)=>(i?'<span class="arrow">→</span>':'')+`<div class="node"><div class="n">${esc(n.n)}</div><div class="s">${esc(n.s)}</div></div>`).join('')}</div>`;
+    case 'flow':return `<div class="flow">${b.items.map((n,i)=>`<div class="node"><span class="num">${i+1}</span><div><div class="n">${esc(n.n)}</div><div class="s">${esc(n.s)}</div></div></div>`).join('')}</div>`;
     case 'prompt':return `<div class="prompt"><button data-copy>복사</button><b>${esc(b.l||'AI에게 이렇게 말해요')}</b>${esc(b.x)}</div>`;
     case 'trace':return traceHtml();
+    case 'diagram':return diagramHtml(b);
   }return '';
 }
-const TRACES={
- '사이트 열기':[['','사용자가 baseball.sanghak.kr 을 입력해요','chip'],['','Cloudflare DNS가 "GitHub Pages로 가세요"라고 알려요','dns'],['','GitHub Pages가 화면 파일을 보내요','gh'],['','브라우저에 화면이 그려져요','end']],
- '로그인하기':[['','Google 로그인 버튼을 눌러요',''],['','Firebase Auth가 신원을 확인하고 증표(토큰)를 줘요','auth'],['','앱이 로그인 상태로 바뀌어요',''],['','Firestore가 증표를 보고 "내 기록"만 열어 줘요','db']],
- 'AI 점검 받기':[['','풀이를 쓰고 "점검" 버튼을 눌러요',''],['','Worker가 요청을 받아요(앱에는 AI 키가 없어요)','worker'],['','Worker가 비밀 금고에서 키를 꺼내 AI에게 대신 물어요','worker'],['','AI가 답을 주고, Worker가 결과만 앱에 돌려줘요','worker']],
- '사진 올리기':[['','관리자가 사진을 골라 올려요',''],['','Node 서버(또는 Worker)가 관리자인지 확인해요','node'],['','사진 파일은 R2 창고에 들어가요','r2'],['','파일 이름·위치는 Firestore 목록표에 적혀요','db']]
-};
-function traceHtml(){
-  return `<div class="sim"><div class="chips">${Object.keys(TRACES).map((k,i)=>`<button class="chip ${i?'':'on'}" data-trace="${k}">${k}</button>`).join('')}</div><div id="traceBox"></div><button class="btn ghost" id="traceNext">다음 단계</button></div>`;
+
+/* 다이어그램: 노드는 HTML, 화살표는 측정한 위치 위에 SVG로 그린다 */
+let DG=0;
+function diagramHtml(d){
+  const id='dg'+(++DG);
+  return `<figure class="dg" id="${id}" data-d='${esc(JSON.stringify({e:d.edges}))}'><figcaption>${esc(d.title)}</figcaption><div class="dgbox">${d.lanes.map(l=>`<div class="lane">${l.map(n=>`<div class="dn k-${n.k||'app'}" data-id="${esc(n.id)}"><b>${esc(n.n)}</b><small>${esc(n.s||'')}</small></div>`).join('')}</div>`).join('')}<svg class="dgsvg"></svg></div>${d.note?`<p class="dgnote">${tx(d.note)}</p>`:''}</figure>`;
 }
+function layoutDiagrams(root=document){
+  root.querySelectorAll('figure.dg').forEach(fig=>{
+    const box=fig.querySelector('.dgbox'),svg=fig.querySelector('svg'),edges=JSON.parse(fig.dataset.d.replace(/&quot;/g,'"')||'{}').e||[];
+    const br=box.getBoundingClientRect();if(!br.width)return;
+    svg.setAttribute('viewBox',`0 0 ${br.width} ${br.height}`);svg.setAttribute('width',br.width);svg.setAttribute('height',br.height);
+    const pos=id=>{const n=box.querySelector(`[data-id="${CSS.escape(id)}"]`);if(!n)return null;const r=n.getBoundingClientRect();return{x:r.left-br.left,y:r.top-br.top,w:r.width,h:r.height}};
+    let out=`<defs><marker id="ah${fig.id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#22d3ee"/></marker></defs>`;
+    const outN={},inN={},outI={},inI={};
+    edges.forEach(e=>{outN[e.f]=(outN[e.f]||0)+1;inN[e.t]=(inN[e.t]||0)+1});
+    const labels=[];
+    edges.forEach((e,i)=>{
+      const a=pos(e.f),b=pos(e.t);if(!a||!b)return;
+      const ko=outI[e.f]=(outI[e.f]||0)+1,ki=inI[e.t]=(inI[e.t]||0)+1;
+      const so=a.x+a.w*ko/(outN[e.f]+1),si=b.x+b.w*ki/(inN[e.t]+1);
+      let x1,y1,x2,y2,c1,c2;
+      if(b.y>a.y+a.h-4){x1=so;y1=a.y+a.h;x2=si;y2=b.y;const m=(y2-y1)/2;c1=[x1,y1+m];c2=[x2,y2-m]}
+      else if(b.y+b.h<a.y+4){x1=so;y1=a.y;x2=si;y2=b.y+b.h;const m=(y1-y2)/2;c1=[x1,y1-m];c2=[x2,y2+m]}
+      else{const right=b.x>a.x;x1=right?a.x+a.w:a.x;y1=a.y+a.h/2;x2=right?b.x:b.x+b.w;y2=b.y+b.h/2;const m=Math.abs(x2-x1)/2;c1=[x1+(right?m:-m),y1];c2=[x2+(right?-m:m),y2]}
+      out+=`<path class="ed" d="M${x1} ${y1} C${c1[0]} ${c1[1]},${c2[0]} ${c2[1]},${x2} ${y2}" marker-end="url(#ah${fig.id})"/>`;
+      if(e.l){const t=.5,mt=1-t;let mx=mt**3*x1+3*mt*mt*t*c1[0]+3*mt*t*t*c2[0]+t**3*x2,my=mt**3*y1+3*mt*mt*t*c1[1]+3*mt*t*t*c2[1]+t**3*y2;const w=Math.max(18,e.l.length*11+10);
+        mx=Math.max(w/2+1,Math.min(br.width-w/2-1,mx));
+        for(const L of labels){if(Math.abs(L.x-mx)<(L.w+w)/2+2&&Math.abs(L.y-my)<20){mx=L.x+(mx>=L.x?1:-1)*((L.w+w)/2+4);mx=Math.max(w/2+1,Math.min(br.width-w/2-1,mx))}}
+        labels.push({x:mx,y:my,w,l:e.l})}
+    });
+    labels.forEach(L=>{out+=`<g class="el"><rect x="${L.x-L.w/2}" y="${L.y-10}" width="${L.w}" height="20" rx="6"/><text x="${L.x}" y="${L.y+4}" text-anchor="middle">${esc(L.l)}</text></g>`});
+    svg.innerHTML=out;
+  });
+}
+addEventListener('resize',()=>layoutDiagrams());
+
+const TRACES={
+ '사이트 열기':['사용자가 vibe.sanghak.kr 같은 주소를 입력해요','Cloudflare DNS가 "GitHub Pages로 가세요"라고 알려요','GitHub Pages가 화면 파일을 보내요','브라우저에 화면이 그려져요'],
+ '로그인하기':['Google 로그인 버튼을 눌러요','Firebase Auth가 신원을 확인하고 증표(토큰)를 줘요','앱이 로그인 상태로 바뀌어요','Firestore가 증표를 보고 내 기록만 열어 줘요'],
+ 'AI 점검 받기':['풀이를 쓰고 점검 버튼을 눌러요','Worker가 요청을 받아요. 앱에는 AI 키가 없어요','Worker가 비밀 금고에서 키를 꺼내 AI에게 대신 물어요','AI가 답을 주고 Worker가 결과만 앱에 돌려줘요'],
+ '사진 올리기':['관리자가 사진을 골라 올려요','Node 서버나 Worker가 관리자인지 확인해요','사진 파일은 R2 창고에 들어가요','파일 이름과 위치는 Firestore 목록표에 적혀요']
+};
+function traceHtml(){return `<div class="sim"><div class="chips">${Object.keys(TRACES).map((k,i)=>`<button class="chip ${i?'':'on'}" data-trace="${k}">${k}</button>`).join('')}</div><div id="traceBox"></div><button class="btn ghost" id="traceNext">다음 단계</button></div>`}
 function bindTrace(){
   const box=$('#traceBox');if(!box)return;let key=Object.keys(TRACES)[0],i=0;
-  const draw=()=>{box.innerHTML=TRACES[key].slice(0,i+1).map((s,n)=>`<div class="step"><div><b>${n+1}.</b> ${esc(s[1])}</div></div>`).join('');$('#traceNext').textContent=i>=TRACES[key].length-1?'처음부터 ↺':'다음 단계'};
+  const draw=()=>{box.innerHTML=TRACES[key].slice(0,i+1).map((s,n)=>`<div class="step ${n===i?'now':''}"><span class="num">${n+1}</span><div>${esc(s)}</div></div>`).join('');$('#traceNext').textContent=i>=TRACES[key].length-1?'처음부터':'다음 단계'};
   document.querySelectorAll('[data-trace]').forEach(b=>b.onclick=()=>{key=b.dataset.trace;i=0;document.querySelectorAll('[data-trace]').forEach(x=>x.classList.toggle('on',x===b));draw()});
-  $('#traceNext').onclick=()=>{i=i>=TRACES[key].length-1?0:i+1;draw()};draw();
+  $('#traceNext').onclick=()=>{i=i>=TRACES[key].length-1?0:i+1;sfx.tap();draw()};draw();
 }
+
+/* 홈: 학습 지도 */
+function nextLesson(){return LESSONS.find(l=>!st.done[l.id])||LESSONS[LESSONS.length-1]}
 function home(){
-  const first=LESSONS.find(l=>!st.done[l.id])||LESSONS[0];
-  $('#main').innerHTML=`<div class="wrap"><div class="hero"><h1>코딩을 몰라도, 말로 서비스를 만들어요</h1><p>AI에게 시키는 방식(바이브코딩)으로 만든 실제 프로젝트를 보며 배워요. 각 강의는 <b>읽은 뒤 문제 풀이</b> 순서예요. 문제를 70% 이상 맞히면 완료돼요.</p><a class="btn" style="background:#fff;color:#4f46e5" href="#/l/${first.id}">${st.done[first.id]?'다시 보기':'지금 시작하기'}</a></div>
-  ${[...new Set(LESSONS.map(l=>l.g))].map(g=>`<h2>${esc(g)}</h2><div class="grid">${LESSONS.filter(l=>l.g===g).map(l=>`<a class="card" href="#/l/${l.id}"><div class="t">${esc(l.title)}</div><div class="d">${l.min}분 · 문제 ${l.q.length}개 ${st.done[l.id]?'· 완료, 최고 '+st.best[l.id]+'점':''}</div></a>`).join('')}</div>`).join('')}
-  <h2>이 사이트가 쓰는 도구</h2><p>GitHub(코드·배포), Firebase(인증·데이터), Cloudflare(DNS·R2·Worker), 그리고 Node 서버. 모두 내가 만든 프로젝트 ${PROJECTS.length}개를 사례로 설명해요.</p></div>`;
+  const nx=nextLesson(),doneN=LESSONS.filter(l=>st.done[l.id]).length;
+  const msg=!doneN?'첫 강의부터 시작해요.':streakNow()>1?`${streakNow()}일 연속으로 공부했어요.`:doneN===LESSONS.length?'모든 강의를 끝냈어요. 종합 문제가 남았어요.':'지난번에 멈춘 강의부터 이어서 해요.';
+  let h=`<div class="wrap"><section class="hero"><div class="mascot"><img class="heroimg" src="assets/chars/hero.webp" alt="범퍼카를 탄 너구리"></div><div class="hbody"><div class="say">${esc(msg)}</div><div class="who">${esc(title())} · Lv.${level()} · ${st.xp}XP</div><a class="btn go" href="#/l/${nx.id}">${doneN?'이어서 배우기':'시작하기'}<small>${esc(nx.title)}</small></a></div></section>${acct()}`;
+  const groups=[...new Set(LESSONS.map(l=>l.g))];
+  groups.forEach(g=>{
+    const ls=LESSONS.filter(l=>l.g===g),dn=ls.filter(l=>st.done[l.id]).length;
+    h+=`<section class="zone"><div class="zbanner"><div class="zart">${art('zone',g)}</div><div class="zt"><b>${esc(g)}</b><span>${dn}/${ls.length} 완료</span></div></div><div class="path">`;
+    ls.forEach((l,i)=>{
+      const state=st.done[l.id]?'done':(l.id===nx.id?'cur':'todo'),pos=['l','c','r','c'][i%4],stars=st.stars[l.id]||0;
+      h+=`<a class="pn ${state} p-${pos}" href="#/l/${l.id}"><span class="orb">${art('lesson',l.id)||''}${state==='done'?`<span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3-stars)}</span>`:''}</span><span class="pt"><b>${esc(l.title)}</b><small>${l.min}분 · 문제 ${l.q.length}개</small></span></a>`;
+    });
+    h+=`</div></section>`;
+  });
+  h+=`</div>`;$('#main').innerHTML=h;bindAcct();
 }
-function lesson(id){
+
+/* 강의: 카드 넘기기 */
+function slides(l){
+  const out=[];let cur=[],len=0;
+  l.b.forEach(b=>{
+    const size=(b.x||'').length+(b.items?b.items.join('').length:0)+(b.rows?b.rows.length*40:0);
+    if(cur.length&&(b.t==='h'||len+size>520||cur.length>=4)){out.push(cur);cur=[];len=0}
+    cur.push(b);len+=size;
+  });
+  if(cur.length)out.push(cur);return out;
+}
+function lesson(id,step=0){
   const i=LESSONS.findIndex(l=>l.id===id),l=LESSONS[i];if(!l)return home();
-  $('#main').innerHTML=`<div class="wrap"><div class="meta">${esc(l.g)} · 읽는 시간 ${l.min}분 ${st.done[id]?'· 완료':''}</div><h1>${esc(l.title)}</h1>${l.b.map(block).join('')}
-  <div class="quiz"><b>읽었으면 문제로 확인해요</b><p class="meta">${l.q.length}문제 · 70% 이상 맞히면 완료</p><a class="btn" href="#/q/${id}">문제 풀기</a></div>
-  <div class="nav">${i?`<a class="btn ghost" href="#/l/${LESSONS[i-1].id}">이전</a>`:'<span></span>'}${i<LESSONS.length-1?`<a class="btn ghost" href="#/l/${LESSONS[i+1].id}">다음</a>`:'<a class="btn ghost" href="#/projects">프로젝트 둘러보기</a>'}</div></div>`;
-  bindTrace();
+  const S=slides(l);step=Math.max(0,Math.min(step,S.length-1));const last=step===S.length-1;
+  $('#main').innerHTML=`<div class="wrap lessonwrap"><div class="lhead"><a class="back" href="#/">나가기</a><div class="dots">${S.map((_,k)=>`<i class="${k<step?'d':k===step?'n':''}"></i>`).join('')}</div><span class="cnt">${step+1}/${S.length}</span>${ttsBtn()}</div>
+  <article class="slide" id="slide">${step===0?`<div class="lhero"><div class="lart">${art('lesson',id)}</div><div><div class="meta">${esc(l.g)} · 읽는 시간 ${l.min}분</div><h1>${esc(l.title)}</h1></div></div>`:''}${S[step].map(block).join('')}</article>
+  <div class="bar2"><button class="btn ghost" id="prev" ${step?'':'disabled'}>이전</button>${last?`<a class="btn go2" href="#/q/${id}">문제 풀기</a>`:`<button class="btn" id="next">다음</button>`}</div></div>`;
+  $('#prev').onclick=()=>{sfx.tap();st.autoread=TTS.on?1:0;lesson(id,step-1)};
+  if(!last)$('#next').onclick=()=>{sfx.tap();st.autoread=TTS.on?1:0;lesson(id,step+1)};
+  bindTrace();layoutDiagrams($('#slide'));
+  const wasOn=TTS.on;TTS.stop();bindTts(()=>readable($('#slide')));if(wasOn&&st.autoread)TTS.play(readable($('#slide')));
+  let x0=null;const sl=$('#slide');
+  sl.ontouchstart=e=>{x0=e.touches[0].clientX};sl.ontouchend=e=>{if(x0===null)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(dx<-70&&!last)lesson(id,step+1);if(dx>70&&step)lesson(id,step-1)};
+  $('#main').scrollTop=0;
 }
+
+/* 문제 풀이 */
+function ansText(q){const k=q.k||'mc';return k==='order'?q.items.join(', '):k==='match'?q.pairs.map(p=>p[0]+' = '+p[1]).join(' / '):k==='blank'?q.ans[0]:k==='ox'?(q.a===0?'맞아요':'틀려요'):q.o[q.a]}
 function quiz(id){
-  const l=id==='final'?{id:'final',title:'종합 문제',q:FINAL,e:''}:LESSONS.find(x=>x.id===id);if(!l)return home();
-  l.q=l.q.slice().sort((x,y)=>(x.d||1)-(y.d||1));let n=0,ok=0,wrong=[];
+  const l=id==='final'?{id:'final',title:'종합 문제',q:FINAL}:LESSONS.find(x=>x.id===id);if(!l)return home();
+  const Q=l.q.slice().sort((x,y)=>(x.d||1)-(y.d||1));let n=0,ok=0,wrong=[],combo=0,best=0,gain=0;
   const draw=()=>{
-    if(n>=l.q.length){
-      const pct=Math.round(ok/l.q.length*100),pass=pct>=70;
-      if(pass){st.done[id]=1}st.best[id]=Math.max(st.best[id]||0,pct);save();side(id);
-      $('#main').innerHTML=`<div class="wrap"><h1>${pass?'완료했어요':'한 번 더 도전해요'}</h1><div class="${pass?'ok':'warn'}">${ok}/${l.q.length} 정답 (${pct}점). ${pass?'이 강의를 완료로 기록했어요.':'70점부터 완료예요. 강의를 다시 읽고 도전해요.'}</div>${wrong.length?`<h2>틀린 문제 다시 보기</h2>${wrong.map(w=>`<div class="quiz"><b>${esc(w.q)}</b><p>정답: ${esc(ansText(w))}</p><p class="meta">${esc(w.e)}</p></div>`).join('')}`:''}
-      <div class="nav"><a class="btn ghost" href="#/${id==='final'?'':'l/'+id}">${id==='final'?'처음으로':'강의 다시 읽기'}</a>${pass?nextLink(id):`<a class="btn" href="#/q/${id}" onclick="location.reload()">다시 풀기</a>`}</div></div>`;return}
-    const q=l.q[n],k=q.k||'mc',tag={mc:'객관식',ox:'OX',blank:'빈칸 쓰기',order:'순서 맞추기',match:'짝 맞추기'}[k];
+    if(n>=Q.length)return result();
+    let q=Q[n];const k=q.k||'mc';
+    // 객관식은 풀 때마다 선택지 순서를 섞어 정답 위치를 외우지 못하게 한다
+    if(k==='mc'&&!q._sh){const ord=q.o.map((_,i)=>i).sort(()=>Math.random()-.5);q=Q[n]={...q,o:ord.map(i=>q.o[i]),a:ord.indexOf(q.a),_sh:1}}
+    const tag={mc:'객관식',ox:'OX',blank:'빈칸 쓰기',order:'순서 맞추기',match:'짝 맞추기'}[k];
     let body='';
     if(k==='mc')body=`<div id="opts">${q.o.map((o,i)=>`<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}</div>`;
-    if(k==='ox')body=`<div id="opts" class="oxrow"><button class="opt ox" data-i="0">맞아요</button><button class="opt ox" data-i="1">틀려요</button></div>`;
-    if(k==='blank')body=`<input id="ans" class="inp" placeholder="정답을 입력해요" autocomplete="off"><p class="meta">힌트: ${esc(q.hint)}</p><button class="btn" id="chk" style="width:100%">확인</button>`;
-    if(k==='order'){const sh=q.items.map((t,i)=>[t,i]).sort(()=>Math.random()-.5);body=`<p class="meta">순서대로 눌러요. 잘못 눌렀으면 아래 목록에서 다시 눌러 빼요.</p><div id="picked" class="picked"></div><div id="pool">${sh.map(([t,i])=>`<button class="opt" data-o="${i}">${esc(t)}</button>`).join('')}</div><button class="btn" id="chk" style="width:100%">확인</button>`}
-    if(k==='match'){const rs=q.pairs.map(p=>p[1]).sort(()=>Math.random()-.5);body=`${q.pairs.map((p,i)=>`<div class="mrow"><b>${esc(p[0])}</b><select data-m="${i}"><option value="">고르기</option>${rs.map(r=>`<option>${esc(r)}</option>`).join('')}</select></div>`).join('')}<button class="btn" id="chk" style="width:100%;margin-top:8px">확인</button>`}
-    $('#main').innerHTML=`<div class="wrap"><div class="meta">${esc(l.title)} · 문제 ${n+1}/${l.q.length} · <span class="tag">${tag}</span> <span class="tag lv${q.d||1}">${LV[q.d||1]}</span></div><div class="bar" style="width:100%;margin:8px 0"><i style="width:${n/l.q.length*100}%"></i></div><h1 style="font-size:20px">${esc(q.q)}</h1>${body}<div id="fb"></div></div>`;
-    const finish=(right)=>{
-      if(right)ok++;else wrong.push(q);
-      const ans=k==='mc'?'':ansText(q);
-      $('#fb').innerHTML=`<div class="${right?'ok':'warn'}">${right?'정답이에요! ':'아쉬워요. '}${!right&&ans?'정답: '+esc(ans)+'. ':''}${esc(q.e)}</div><button class="btn" id="nx">${n+1>=l.q.length?'결과 보기':'다음 문제'}</button>`;
-      document.querySelectorAll('#main button,#main select,#main input').forEach(x=>{if(x.id!=='nx')x.disabled=true});
+    if(k==='ox')body=`<div id="opts" class="oxrow"><button class="opt ox o" data-i="0">맞아요</button><button class="opt ox x" data-i="1">틀려요</button></div>`;
+    if(k==='blank')body=`<input id="ans" class="inp" placeholder="정답을 입력해요" autocomplete="off"><p class="meta">힌트: ${esc(q.hint)}</p><button class="btn full" id="chk">확인</button>`;
+    if(k==='order'){const sh=q.items.map((t,i)=>[t,i]).sort(()=>Math.random()-.5);body=`<p class="meta">순서대로 눌러요. 잘못 눌렀으면 위 목록에서 눌러 빼요.</p><div id="picked" class="picked"></div><div id="pool">${sh.map(([t,i])=>`<button class="opt" data-o="${i}">${esc(t)}</button>`).join('')}</div><button class="btn full" id="chk">확인</button>`}
+    if(k==='match'){const rs=q.pairs.map(p=>p[1]).sort(()=>Math.random()-.5);body=`${q.pairs.map((p,i)=>`<div class="mrow"><b>${esc(p[0])}</b><select data-m="${i}"><option value="">고르기</option>${rs.map(r=>`<option>${esc(r)}</option>`).join('')}</select></div>`).join('')}<button class="btn full" id="chk">확인</button>`}
+    $('#main').innerHTML=`<div class="wrap qwrap"><div class="qtop"><a class="back" href="#/l/${id}">나가기</a><div class="seg">${Q.map((_,j)=>`<i class="${j<n?'d':j===n?'n':''}"></i>`).join('')}</div>${ttsBtn()}<button class="snd" id="snd">${st.sound?'소리 켬':'소리 끔'}</button></div>
+    <div class="qmeta"><span class="tag">${tag}</span><span class="tag lv${q.d||1}">${LV[q.d||1]}</span>${combo>1?`<span class="combo">${combo}연속</span>`:''}<span class="meta">${n+1}/${Q.length}</span></div>
+    <h1 class="qq">${esc(q.q)}</h1>${body}<div id="fb"></div></div>`;
+    TTS.stop();bindTts(()=>{const o=[{el:$('.qq'),t:$('.qq').innerText}];document.querySelectorAll('#opts .opt,#pool .opt,.mrow b').forEach((e,i)=>o.push({el:e,t:(e.matches('.mrow b')?'':(i+1)+'번, ')+e.innerText}));if(k==='blank')o.push({el:$('.meta'),t:$('#main .meta:not(.qmeta .meta)')?.innerText||''});return o});
+    $('#snd').onclick=e=>{st.sound=st.sound?0:1;save();e.target.textContent=st.sound?'소리 켬':'소리 끔'};
+    const finish=right=>{
+      touchDay();
+      if(right){ok++;combo++;best=Math.max(best,combo);const g=10*(q.d||1)+Math.min(combo-1,5)*2;gain+=g;sfx.ok()}else{wrong.push(q);combo=0;sfx.bad()}
+      TTS.stop();const ans=k==='mc'?'':ansText(q);
+      $('#main').querySelector('.qwrap').classList.add(right?'flashok':'flashbad');
+      $('#fb').innerHTML=`<div class="fbk ${right?'ok':'bad'}"><div class="fm">${charImg(right?'yay':'oops')}</div><div><b>${right?'정답':'오답'}</b>${!right&&ans?`<div class="ans">정답: ${esc(ans)}</div>`:''}<div>${tx(q.e)}</div></div></div><button class="btn full go2" id="nx">${n+1>=Q.length?'결과 보기':'다음 문제'}</button>`;
+      
+      document.querySelectorAll('#main button,#main select,#main input').forEach(x=>{if(x.id!=='nx'&&x.id!=='snd')x.disabled=true});
+      $('#fb').scrollIntoView({block:'end',behavior:'smooth'});
       $('#nx').onclick=()=>{n++;draw()};
     };
     if(k==='mc'||k==='ox')document.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
@@ -84,44 +233,113 @@ function quiz(id){
       document.querySelectorAll('.opt').forEach(x=>{if(+x.dataset.i===q.a)x.classList.add('right')});if(!right)b.classList.add('wrong');finish(right)});
     if(k==='blank')$('#chk').onclick=()=>{const v=$('#ans').value.trim().toLowerCase().replace(/\s/g,'');if(!v)return;finish(q.ans.some(x=>x.toLowerCase().replace(/\s/g,'')===v))};
     if(k==='order'){const seq=[];const drawP=()=>{$('#picked').innerHTML=seq.map((i,x)=>`<button class="opt right" data-p="${x}">${x+1}. ${esc(q.items[i])}</button>`).join('');
-      document.querySelectorAll('[data-o]').forEach(b=>b.style.display=seq.includes(+b.dataset.o)?'none':'block');
+      document.querySelectorAll('[data-o]').forEach(b=>b.style.display=seq.includes(+b.dataset.o)?'none':'flex');
       document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{seq.splice(+b.dataset.p,1);drawP()})};
-      document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{seq.push(+b.dataset.o);drawP()});drawP();
+      document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{sfx.tap();seq.push(+b.dataset.o);drawP()});drawP();
       $('#chk').onclick=()=>{if(seq.length<q.items.length)return;finish(seq.every((v,i)=>v===i))}}
     if(k==='match')$('#chk').onclick=()=>{const sel=[...document.querySelectorAll('[data-m]')];if(sel.some(s=>!s.value))return;finish(sel.every(s=>s.value===q.pairs[+s.dataset.m][1]))};
-    document.querySelectorAll('.opt,.btn').forEach(()=>{});
-  };draw();
+  };
+  const result=()=>{
+    const pct=Math.round(ok/Q.length*100),pass=pct>=70,stars=pct>=95?3:pct>=85?2:pct>=70?1:0;
+    const before=level();
+    if(pass){st.done[id]=1;st.stars[id]=Math.max(st.stars[id]||0,stars)}
+    st.best[id]=Math.max(st.best[id]||0,pct);const bonus=pass?30:0;st.xp+=gain+bonus;touchDay();save();chrome(id);
+    const up=level()>before;
+    if(pass){sfx.win();confetti(24)}
+    $('#main').innerHTML=`<div class="wrap result"><div class="rm">${charImg(pass?'yay':'oops')}</div><h1>${pass?'완료했어요':'다시 풀어 봐요'}</h1>
+    <div class="rstars">${[1,2,3].map(s=>`<span class="${s<=stars?'on':''}">★</span>`).join('')}</div>
+    <div class="rgrid"><div><b>${ok}/${Q.length}</b><small>정답</small></div><div><b>${best}</b><small>최고 연속</small></div><div><b>+${gain+bonus}</b><small>XP</small></div></div>
+    ${up?`<div class="call ok"><b>레벨 업</b>Lv.${level()} ${esc(title())}이 됐어요.</div>`:''}
+    <p class="meta">${pass?'이 강의를 완료로 기록했어요.':'70점부터 완료예요. 강의를 다시 읽고 도전해요.'} (${pct}점)</p>
+    ${wrong.length?`<h2>틀린 문제 다시 보기</h2>${wrong.map(w=>`<div class="rev"><b>${esc(w.q)}</b><p>정답: ${esc(ansText(w))}</p><p class="meta">${tx(w.e)}</p></div>`).join('')}`:''}
+    <div class="nav"><a class="btn ghost" href="#/${id==='final'?'':'l/'+id}">${id==='final'?'처음으로':'강의 다시 읽기'}</a>${pass?nextLink(id):`<a class="btn" href="#/q/${id}" onclick="setTimeout(()=>location.reload(),0)">다시 풀기</a>`}</div></div>`;
+  };
+  draw();
 }
-function ansText(q){const k=q.k||'mc';return k==='order'?q.items.join(', '):k==='match'?q.pairs.map(p=>p[0]+' = '+p[1]).join(' / '):k==='blank'?q.ans[0]:k==='ox'?(q.a===0?'맞아요':'틀려요'):q.o[q.a]}
 function nextLink(id){
   const i=LESSONS.findIndex(l=>l.id===id);
   if(id==='final')return '<a class="btn" href="#/">처음으로</a>';
-  if(i>=0&&i<LESSONS.length-1)return `<a class="btn" href="#/l/${LESSONS[i+1].id}">다음 강의</a>`;
-  return '<a class="btn" href="#/projects">프로젝트 둘러보기</a>';
+  if(i>=0&&i<LESSONS.length-1)return `<a class="btn go2" href="#/l/${LESSONS[i+1].id}">다음 강의</a>`;
+  return '<a class="btn go2" href="#/projects">프로젝트 둘러보기</a>';
 }
-function projects(sel){
+
+/* 프로젝트 */
+function projects(){
   let f=sessionStorage.getItem('pf')||'';
   const draw=()=>{
     const list=PROJECTS.filter(p=>!f||p.t.includes(f));
-    $('#main').innerHTML=`<div class="wrap"><h1> 내가 만든 프로젝트로 배우기</h1><p>같은 도구가 어떻게 조합되는지 실제 사례로 봐요. 태그를 눌러 도구별로 모아 봐요.</p>
+    $('#main').innerHTML=`<div class="wrap"><h1>내가 만든 프로젝트로 배우기</h1><p class="meta">실제 프로젝트가 어떤 도구를 함께 쓰는지 봐요. 태그를 누르면 그 도구를 쓴 프로젝트만 보여요.</p>
     <div class="chips"><button class="chip ${f?'':'on'}" data-f="">전체 ${PROJECTS.length}</button>${Object.entries(TAGS).map(([k,v])=>`<button class="chip ${f===k?'on':''}" data-f="${k}">${v}</button>`).join('')}</div>
-    <div class="grid">${list.map(p=>`<a class="card" href="#/p/${PROJECTS.indexOf(p)}"><div class="t">${esc(p.n)}</div><div class="d">${esc(p.d)}</div><div class="tags">${p.t.map(t=>`<span class="tag">${TAGS[t]}</span>`).join('')}</div></a>`).join('')}</div>
-    <p class="meta" style="margin-top:16px">전체 82개 서비스는 <a href="assets/architecture.pdf" target="_blank">원본 자료(PDF)</a>에서 볼 수 있어요.</p></div>`;
+    <div class="grid">${list.map(p=>{const i=PROJECTS.indexOf(p),im=PROJECT_IMG[p.n];return `<a class="card pc" href="#/p/${i}">${im?`<div class="pimg" style="background-image:url(assets/projects/p${im}.jpg)"></div>`:''}<div class="t">${esc(p.n)}</div><div class="d">${esc(p.d)}</div><div class="tags">${p.t.map(t=>`<span class="tag">${TAGS[t]}</span>`).join('')}</div></a>`}).join('')}</div>
+    <p class="meta" style="margin-top:12px">전체 82개 서비스는 <a href="assets/architecture.pdf" target="_blank">원본 자료(PDF)</a>에서 볼 수 있어요.</p></div>`;
     document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{f=b.dataset.f;sessionStorage.setItem('pf',f);draw()});
   };draw();
 }
 function project(i){
-  const p=PROJECTS[i];if(!p)return projects();
-  $('#main').innerHTML=`<div class="wrap proj"><div class="meta">${esc(p.cat)} · ${esc(p.st)}</div><h1>${esc(p.n)}</h1><p>${esc(p.d)}</p>
-  <div class="stack"><div><small>눈에 보이는 부분</small>${esc(p.s[0])}</div><div><small>뒤에서 일하는 부분</small>${esc(p.s[1])}</div><div><small>기록 보관함</small>${esc(p.s[2])}</div></div>
+  const p=PROJECTS[i];if(!p)return projects();const im=PROJECT_IMG[p.n];
+  $('#main').innerHTML=`<div class="wrap proj"><a class="back" href="#/projects">목록</a><div class="meta">${esc(p.cat)} · ${esc(p.st)}</div><h1>${esc(p.n)}</h1><p>${esc(p.d)}</p>
+  <figure class="dg"><figcaption>이 서비스의 구조</figcaption><div class="dgbox"><div class="lane"><div class="dn k-app" data-id="a"><b>화면</b><small>${esc(p.s[0])}</small></div></div><div class="lane"><div class="dn k-svc" data-id="b"><b>뒤에서 일하는 곳</b><small>${esc(p.s[1])}</small></div></div><div class="lane"><div class="dn k-db" data-id="c"><b>기록 보관함</b><small>${esc(p.s[2])}</small></div></div><svg class="dgsvg"></svg></div></figure>
+  ${im?`<a href="assets/projects/p${im}.jpg" target="_blank"><img class="pfull" src="assets/projects/p${im}.jpg" alt="${esc(p.n)} 소개 카드"></a>`:''}
   <div class="tags">${p.t.map(t=>`<span class="tag">${TAGS[t]}</span>`).join('')}</div>
-  <div class="ok" style="margin-top:16px"> 만들면서 배운 점: ${esc(p.l)}</div>
-  <div class="nav"><a class="btn ghost" href="#/projects">목록</a><a class="btn ghost" href="#/final">종합 문제 풀기</a></div></div>`;
+  <div class="call ok"><b>만들면서 배운 점</b>${esc(p.l)}</div>
+  <div class="nav"><a class="btn ghost" href="#/projects">목록</a><a class="btn go2" href="#/final">종합 문제 풀기</a></div></div>`;
+  const fig=document.querySelector('figure.dg');fig.id='dgp';fig.dataset.d=JSON.stringify({e:[{f:'a',t:'b',l:'요청'},{f:'b',t:'c',l:'저장'}]});layoutDiagrams($('#main'));
 }
+
+/* 내 기록 */
+function me(){
+  const done=LESSONS.filter(l=>st.done[l.id]).length,stars=Object.values(st.stars).reduce((a,b)=>a+b,0);
+  $('#main').innerHTML=`<div class="wrap"><section class="hero"><div class="mascot">${charImg()}</div><div class="hbody"><div class="say">${esc(title())}</div><div class="who">Lv.${level()} · ${st.xp}XP</div><div class="xpbar big"><i style="width:${st.xp%100}%"></i></div><small>다음 레벨까지 ${100-st.xp%100}XP</small></div></section>
+  ${acct()}
+  <div class="rgrid"><div><b>${done}/${LESSONS.length}</b><small>완료한 강의</small></div><div><b>${stars}</b><small>모은 별</small></div><div><b>${streakNow()}일</b><small>연속 학습</small></div></div>
+  <h2>함께 공부할 친구</h2><div class="pick">${Object.entries(CHARS).map(([k,v])=>`<button class="pc2 ${me_()===k?'on':''}" data-c="${k}"><img src="assets/chars/${k}.webp" alt=""><span>${v}</span></button>`).join('')}</div>
+  <h2>강의별 기록</h2>${LESSONS.map(l=>`<a class="rowl" href="#/l/${l.id}"><span>${esc(l.title)}</span><span class="rs">${'★'.repeat(st.stars[l.id]||0)}${'☆'.repeat(3-(st.stars[l.id]||0))} ${st.best[l.id]!=null?st.best[l.id]+'점':''}</span></a>`).join('')}
+  <div class="nav"><a class="btn ghost" href="assets/architecture.pdf" target="_blank">원본 자료(PDF)</a><button class="btn ghost" id="reset">기록 지우기</button></div></div>`;
+  bindAcct();
+  document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{st.char=b.dataset.c;save();sfx.tap();me()});
+  $('#reset').onclick=()=>{if(confirm('모든 학습 기록을 지울까요?')){localStorage.removeItem(KEY);location.reload()}};
+}
+
+
+/* 계정: Google 로그인 카드 */
+function acct(){
+  const A=window.VIBE_AUTH,u=A&&A.user;
+  if(!A)return `<div class="acct"><span class="meta">로그인 기능을 불러오는 중이에요.</span></div>`;
+  if(!u)return `<div class="acct"><div><b>기록을 계정에 저장해요</b><small>다른 기기에서 로그인해도 같은 기록이 보여요.</small></div><button class="btn gbtn" id="login">Google로 로그인</button></div>`;
+  return `<div class="acct">${u.photoURL?`<img src="${esc(u.photoURL)}" alt="" referrerpolicy="no-referrer">`:''}<div><b>${esc(u.displayName||'')}</b><small>${esc(u.email)}${A.isAdmin?' · 관리자':''}</small></div><button class="btn ghost sm" id="logout">로그아웃</button></div>`;
+}
+function bindAcct(){const i=$('#login'),o=$('#logout');if(i)i.onclick=()=>VIBE_AUTH.login();if(o)o.onclick=()=>VIBE_AUTH.logout()}
+
+/* 관리자: 학습자별 진도와 점수 */
+async function admin(){
+  const A=window.VIBE_AUTH;
+  if(!A||!A.isAdmin){$('#main').innerHTML=`<div class="wrap"><h1>관리</h1><p class="meta">관리자 계정으로 로그인해야 볼 수 있어요.</p>${acct()}</div>`;bindAcct();return}
+  $('#main').innerHTML=`<div class="wrap"><h1>학습자 현황</h1><p class="meta">불러오는 중이에요.</p></div>`;
+  let rows;try{rows=await A.list()}catch(e){$('#main').innerHTML=`<div class="wrap"><h1>학습자 현황</h1><div class="call warn"><b>불러오지 못했어요</b>${esc(e.code||e.message)}</div></div>`;return}
+  const total=LESSONS.length,sort=sessionStorage.getItem('as')||'xp';
+  const ts=r=>r.updatedAt&&r.updatedAt.toDate?r.updatedAt.toDate():null;
+  rows.forEach(r=>{r.n=LESSONS.filter(l=>r.done&&r.done[l.id]).length;const sc=Object.values(r.best||{});r.avg=sc.length?Math.round(sc.reduce((a,b)=>a+b,0)/sc.length):0;r.t=ts(r)});
+  rows.sort((a,b)=>sort==='name'?(a.name||'').localeCompare(b.name||''):sort==='recent'?((b.t||0)-(a.t||0)):sort==='done'?b.n-a.n:(b.xp||0)-(a.xp||0));
+  const fmt=d=>d?`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:'';
+  const avgDone=rows.length?Math.round(rows.reduce((a,r)=>a+r.n,0)/rows.length*10)/10:0;
+  $('#main').innerHTML=`<div class="wrap"><h1>학습자 현황</h1>
+  <div class="rgrid"><div><b>${rows.length}</b><small>학습자</small></div><div><b>${avgDone}</b><small>평균 완료 강의</small></div><div><b>${rows.filter(r=>r.n===total).length}</b><small>전체 완료</small></div></div>
+  <div class="chips">${[['xp','XP순'],['done','진도순'],['recent','최근순'],['name','이름순']].map(([k,v])=>`<button class="chip ${sort===k?'on':''}" data-s="${k}">${v}</button>`).join('')}</div>
+  ${rows.map((r,i)=>`<details class="lrn"><summary><span class="who2"><b>${esc(r.name||r.email)}</b><small>${esc(r.email||'')} · ${fmt(r.t)}</small></span><span class="sc"><b>${r.n}/${total}</b><small>Lv.${Math.floor((r.xp||0)/100)+1} · 평균 ${r.avg}점</small></span></summary>
+   <div class="pbar"><i style="width:${r.n/total*100}%"></i></div>
+   <table class="mini"><tr><th>강의</th><th>최고 점수</th><th>별</th></tr>${LESSONS.map(l=>`<tr class="${r.done&&r.done[l.id]?'':'dim'}"><td>${esc(l.title)}</td><td>${r.best&&r.best[l.id]!=null?r.best[l.id]+'점':'-'}</td><td>${'★'.repeat((r.stars||{})[l.id]||0)}</td></tr>`).join('')}<tr><td>종합 문제</td><td>${r.best&&r.best.final!=null?r.best.final+'점':'-'}</td><td>${'★'.repeat((r.stars||{}).final||0)}</td></tr></table></details>`).join('')||'<p class="meta">아직 로그인한 학습자가 없어요.</p>'}
+  </div>`;
+  document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{sessionStorage.setItem('as',b.dataset.s);admin()});
+}
+
 function route(){
-  const [,a,b]=(location.hash||'#/').split('/');side(a==='l'||a==='q'?b:a==='projects'||a==='p'?'projects':a==='final'?'final':'home');
+  if(!/^#\/l\//.test(location.hash))TTS.stop();
+  const [,a,b,c]=(location.hash||'#/').split('/');
+  chrome(a==='l'||a==='q'?b:a==='projects'||a==='p'?'projects':a==='final'?'final':a==='me'?'me':a==='admin'?'admin':'home');
+  document.body.classList.toggle('focus',a==='l'||a==='q');
   $('#main').scrollTop=0;
-  if(a==='l')lesson(b);else if(a==='q')quiz(b);else if(a==='projects')projects();else if(a==='p')project(+b);else if(a==='final')quiz('final');else home();
+  if(a==='l')lesson(b,+c||0);else if(a==='q')quiz(b);else if(a==='projects')projects();else if(a==='p')project(+b);else if(a==='final')quiz('final');else if(a==='me')me();else if(a==='admin')admin();else home();
 }
 document.addEventListener('click',e=>{const c=e.target.closest('[data-copy]');if(c){navigator.clipboard.writeText(c.parentElement.innerText.replace(/^복사\s*/,'').replace(/^.*\n/,''));c.textContent='복사됨';setTimeout(()=>c.textContent='복사',1200)}});
+window.VIBE={st,saveLocal,refresh(){const h=location.hash;if(!/^#\/(l|q)\//.test(h))route();else chrome(h.split('/')[2])}};
 addEventListener('hashchange',route);route();
