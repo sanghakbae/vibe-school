@@ -1,6 +1,6 @@
 // 화면 동작: 학습 지도, 카드형 강의, 게임형 문제 풀이, XP와 연속 학습 기록(localStorage)
 const $=s=>document.querySelector(s);
-const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // 본문용: '예:', '예를 들어'로 시작하는 예시는 항상 새 줄로
 const tx=s=>esc(s).replace(/[,.]?\s*(예:|예시:|예를 들어|예컨대)\s*/g,(m,w)=>`<span class="ex"><b>${w.replace(/:$/,'')}</b> `).replace(/(<span class="ex">[\s\S]*)$/,'$1</span>');
 const LV=['','기초','중급','고급','전문가'];
@@ -43,16 +43,17 @@ const TTS={on:false,q:[],i:0,voice:null,
     const score=x=>(/Google/i.test(x.name)?50:0)+(/Premium|Enhanced|고품질|향상/i.test(x.name)?40:0)+(/Natural|Neural|Online/i.test(x.name)?45:0)+(/Yuna|유나|SunHi|InJoon|Hyunsu/i.test(x.name)?20:0)+(x.localService?0:5);
     return speechSynthesis.getVoices().filter(x=>/^ko/i.test(x.lang)&&!bad.test(x.name)).sort((p,q)=>score(q)-score(p))},
   pick(){const v=this.list();this.voice=v.find(x=>x.voiceURI===st.voice)||v[0]||null},
-  stop(){this.on=false;try{speechSynthesis.cancel()}catch(e){}document.querySelectorAll('.reading').forEach(e=>e.classList.remove('reading'));const b=$('#tts');if(b){b.classList.remove('on');b.textContent='듣기'}},
+  g:0,
+  stop(){this.g++;this.on=false;try{speechSynthesis.cancel()}catch(e){}document.querySelectorAll('.reading').forEach(e=>e.classList.remove('reading'));const b=$('#tts');if(b){b.classList.remove('on');b.textContent='듣기'}},
   play(items){this.stop();if(!this.ok()||!items.length)return;this.pick();this.q=items;this.i=0;this.on=true;const b=$('#tts');if(b){b.classList.add('on');b.textContent='멈춤'}this.next()},
   next(){if(!this.on)return;
     if(this.q[this.i]&&this.q[this.i].keep){}else document.querySelectorAll('.reading').forEach(e=>e.classList.remove('reading'));
     if(this.i>=this.q.length){const nx=$('#next');if(nx&&this.on){st.autoread=1;nx.click();return}this.stop();return}
     const it=this.q[this.i++];if(it.el){it.el.classList.add('reading');it.el.scrollIntoView({block:'nearest',behavior:'smooth'})}
-    const parts=it.t.replace(/[→]/g,', ').replace(/\bvs\b/g,'대').split(/(?<=[.?!요다])\s+/).filter(Boolean);
+    const parts=it.t.replace(/[→]/g,', ').replace(/\bvs\b/g,'대').replace(/([.?!요다])\s+/g,'$1\u0001').split('\u0001').filter(Boolean);
     if(parts.length>1){this.q.splice(this.i,0,...parts.slice(1).map(t=>({el:it.el,t,keep:1})));}
     const u=new SpeechSynthesisUtterance(parts[0]||it.t);u.lang='ko-KR';if(this.voice)u.voice=this.voice;u.rate=st.rate||1;
-    u.onend=()=>this.next();u.onerror=()=>this.next();speechSynthesis.speak(u)}
+    const g=this.g;u.onend=u.onerror=()=>{if(g===this.g)this.next()};speechSynthesis.speak(u)}
 };
 if(TTS.ok()&&speechSynthesis.onvoiceschanged!==undefined)speechSynthesis.onvoiceschanged=()=>TTS.pick();
 function readable(root){
@@ -109,7 +110,7 @@ function diagramHtml(d){
 }
 function layoutDiagrams(root=document){
   root.querySelectorAll('figure.dg').forEach(fig=>{
-    const box=fig.querySelector('.dgbox'),svg=fig.querySelector('svg'),edges=JSON.parse(fig.dataset.d.replace(/&quot;/g,'"')||'{}').e||[];
+    const box=fig.querySelector('.dgbox'),svg=fig.querySelector('svg'),edges=JSON.parse(fig.dataset.d||'{}').e||[];
     const br=box.getBoundingClientRect();if(!br.width)return;
     svg.setAttribute('viewBox',`0 0 ${br.width} ${br.height}`);svg.setAttribute('width',br.width);svg.setAttribute('height',br.height);
     const pos=id=>{const n=box.querySelector(`[data-id="${CSS.escape(id)}"]`);if(!n)return null;const r=n.getBoundingClientRect();return{x:r.left-br.left,y:r.top-br.top,w:r.width,h:r.height}};
@@ -191,7 +192,8 @@ function lesson(id,step=0){
   bindTrace();layoutDiagrams($('#slide'));
   const wasOn=TTS.on;TTS.stop();bindTts(()=>readable($('#slide')));if(wasOn&&st.autoread)TTS.play(readable($('#slide')));
   let x0=null;const sl=$('#slide');
-  sl.ontouchstart=e=>{x0=e.touches[0].clientX};sl.ontouchend=e=>{if(x0===null)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(dx<-70&&!last)lesson(id,step+1);if(dx>70&&step)lesson(id,step-1)};
+  sl.ontouchstart=e=>{x0=e.touches[0].clientX};sl.ontouchend=e=>{if(x0===null)return;const dx=e.changedTouches[0].clientX-x0;x0=null;st.autoread=TTS.on?1:0;if(dx<-70&&!last)lesson(id,step+1);if(dx>70&&step)lesson(id,step-1)};
+  history.replaceState(null,'','#/l/'+id+'/'+step);
   $('#main').scrollTop=0;
 }
 
@@ -221,7 +223,7 @@ function quiz(id){
     $('#snd').onclick=e=>{st.sound=st.sound?0:1;save();e.target.textContent=st.sound?'소리 켬':'소리 끔'};
     const finish=right=>{
       touchDay();
-      if(right){ok++;combo++;best=Math.max(best,combo);const g=10*(q.d||1)+Math.min(combo-1,5)*2;gain+=g;st.xp+=g;sfx.ok()}else{wrong.push(q);combo=0;sfx.bad()}
+      if(right){ok++;combo++;best=Math.max(best,combo);const g=10*(q.d||1)+Math.min(combo-1,5)*2;st.qdone=st.qdone||{};const qk=id+':'+String(q.q).slice(0,60);if(!st.qdone[qk]){st.qdone[qk]=1;gain+=g;st.xp+=g}sfx.ok()}else{wrong.push(q);combo=0;sfx.bad()}
       // 문제 하나를 풀 때마다 바로 기록하고 서버에 올린다
       const T=st.tries[id]=st.tries[id]||{a:0,c:0};T.a++;if(right)T.c++;save();chrome(id);
       TTS.stop();const ans=k==='mc'?'':ansText(q);
@@ -246,15 +248,16 @@ function quiz(id){
   const result=()=>{
     const pct=Math.round(ok/Q.length*100),pass=pct>=70,stars=pct>=95?3:pct>=85?2:pct>=70?1:0;
     const before=level();
+    const firstPass=pass&&!st.done[id];
     if(pass){st.done[id]=1;st.stars[id]=Math.max(st.stars[id]||0,stars)}
-    st.best[id]=Math.max(st.best[id]||0,pct);const bonus=pass?30:0;st.xp+=bonus;touchDay();save();window.VIBE_AUTH&&VIBE_AUTH.flush&&VIBE_AUTH.flush();chrome(id);
+    st.best[id]=Math.max(st.best[id]||0,pct);const bonus=firstPass?30:0;st.xp+=bonus;touchDay();save();window.VIBE_AUTH&&VIBE_AUTH.flush&&VIBE_AUTH.flush();chrome(id);
     const up=level()>before;
     if(pass){sfx.win();confetti(24)}
     $('#main').innerHTML=`<div class="wrap result"><div class="rm">${charImg(pass?'yay':'oops')}</div><h1>${pass?'완료했어요':'다시 풀어 봐요'}</h1>
     <div class="rstars">${[1,2,3].map(s=>`<span class="${s<=stars?'on':''}">★</span>`).join('')}</div>
     <div class="rgrid"><div><b>${ok}/${Q.length}</b><small>정답</small></div><div><b>${best}</b><small>최고 연속</small></div><div><b>+${gain+bonus}</b><small>XP</small></div></div>
     ${up?`<div class="call ok"><b>레벨 업</b>Lv.${level()} ${esc(title())}이 됐어요.</div>`:''}
-    <p class="meta">${pass?'이 강의를 완료로 기록했어요.':'70점부터 완료예요. 강의를 다시 읽고 도전해요.'} (${pct}점)</p>
+    <p class="meta">${pass?'이 강의를 완료로 기록했어요.':'70점부터 완료예요. 강의를 다시 읽고 풀어 봐요.'} (${pct}점)</p>
     ${wrong.length?`<h2>틀린 문제 다시 보기</h2>${wrong.map(w=>`<div class="rev"><b>${esc(w.q)}</b><p>정답: ${esc(ansText(w))}</p><p class="meta">${tx(w.e)}</p></div>`).join('')}`:''}
     <div class="nav"><a class="btn ghost" href="#/${id==='final'?'':'l/'+id}">${id==='final'?'처음으로':'강의 다시 읽기'}</a>${pass?nextLink(id):`<a class="btn" href="#/q/${id}" onclick="setTimeout(()=>location.reload(),0)">다시 풀기</a>`}</div></div>`;
   };
@@ -301,7 +304,7 @@ function me(){
   <div class="nav"><a class="btn ghost" href="assets/architecture.pdf" target="_blank">원본 자료(PDF)</a><button class="btn ghost" id="reset">기록 지우기</button></div></div>`;
   bindAcct();
   document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{st.char=b.dataset.c;save();sfx.tap();me()});
-  $('#reset').onclick=()=>{if(confirm('모든 학습 기록을 지울까요?')){localStorage.removeItem(KEY);location.reload()}};
+  $('#reset').onclick=async()=>{if(!confirm('모든 학습 기록을 지울까요?'))return;Object.assign(st,{done:{},best:{},stars:{},tries:{},qdone:{},xp:0,days:0,last:''});saveLocal();if(window.VIBE_AUTH)await VIBE_AUTH.reset();localStorage.removeItem(KEY);location.reload()};
 }
 
 
@@ -322,7 +325,8 @@ async function admin(){
   let rows;try{rows=await A.list()}catch(e){$('#main').innerHTML=`<div class="wrap"><h1>학습자 현황</h1><div class="call warn"><b>불러오지 못했어요</b>${esc(e.code||e.message)}</div></div>`;return}
   const total=LESSONS.length,sort=sessionStorage.getItem('as')||'xp';
   const ts=r=>r.updatedAt&&r.updatedAt.toDate?r.updatedAt.toDate():null;
-  rows.forEach(r=>{r.tries=r.tries||{};r.ans=Object.values(r.tries).reduce((s,t)=>s+(t.a||0),0);r.cor=Object.values(r.tries).reduce((s,t)=>s+(t.c||0),0);r.n=LESSONS.filter(l=>r.done&&r.done[l.id]).length;const sc=Object.values(r.best||{});r.avg=sc.length?Math.round(sc.reduce((a,b)=>a+b,0)/sc.length):0;r.t=ts(r)});
+  const NN=v=>Number.isFinite(+v)?Math.max(0,Math.min(1e6,Math.floor(+v))):0;
+  rows.forEach(r=>{r.tries=Object.fromEntries(Object.entries(r.tries||{}).map(([k,t])=>[k,{a:NN(t&&t.a),c:NN(t&&t.c)}]));r.best=Object.fromEntries(Object.entries(r.best||{}).map(([k,v])=>[k,NN(v)]));r.stars=Object.fromEntries(Object.entries(r.stars||{}).map(([k,v])=>[k,Math.min(3,NN(v))]));r.xp=NN(r.xp);r.done=r.done&&typeof r.done==='object'?r.done:{};r.ans=Object.values(r.tries).reduce((s,t)=>s+(t.a||0),0);r.cor=Object.values(r.tries).reduce((s,t)=>s+(t.c||0),0);r.n=LESSONS.filter(l=>r.done&&r.done[l.id]).length;const sc=Object.values(r.best||{});r.avg=sc.length?Math.round(sc.reduce((a,b)=>a+b,0)/sc.length):0;r.t=ts(r)});
   rows.sort((a,b)=>sort==='name'?(a.name||'').localeCompare(b.name||''):sort==='recent'?((b.t||0)-(a.t||0)):sort==='done'?b.n-a.n:(b.xp||0)-(a.xp||0));
   const fmt=d=>d?`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:'';
   const avgDone=rows.length?Math.round(rows.reduce((a,r)=>a+r.n,0)/rows.length*10)/10:0;
@@ -349,7 +353,7 @@ function md(s){
   const close=()=>{if(list){out+=`</${list}>`;list=null}};
   for(const L of lines){
     const bm=L.match(/^\u0000B(\d+)\u0000$/);
-    if(bm){close();const b=blocks[+bm[1]];out+=`<figure class="qfig" data-lang="${b.lang}" data-body="${esc(b.body).replace(/"/g,'&quot;')}"><div class="qfig-in">그림을 그리는 중이에요</div></figure>`;continue}
+    if(bm){close();const b=blocks[+bm[1]];out+=`<figure class="qfig" data-lang="${b.lang}" data-body="${esc(b.body)}"><div class="qfig-in">그림을 그리는 중이에요</div></figure>`;continue}
     if(/^```/.test(L)){close();out+=inCode?'</pre>':'<pre>';inCode=!inCode;continue}
     if(inCode){out+=L+'\n';continue}
     let m;
@@ -363,7 +367,7 @@ function md(s){
 }
 /* 그림 블록 그리기: mermaid는 필요할 때만 불러오고, 차트는 직접 SVG로, SVG는 img 안에서만 */
 let mermaidP=null;
-const unesc=s=>s.replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+const unesc=s=>s.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
 const COLS=['#22d3ee','#f472b6','#fde047','#a78bfa','#a3e635','#fb923c'];
 function chartSvg(c){
   const W=340,H=200,P={l:34,r:8,t:24,b:34},labels=(c.labels||[]).map(String),series=(c.series||[]).filter(x=>Array.isArray(x.data));
@@ -374,7 +378,7 @@ function chartSvg(c){
   if(c.type==='pie'){
     const d=series[0].data.map(Number),sum=d.reduce((a,b)=>a+(b>0?b:0),0)||1;let a0=-Math.PI/2;const cx=110,cy=H/2+8,r=70;
     d.forEach((v,i)=>{const a1=a0+Math.max(0,v)/sum*Math.PI*2,large=a1-a0>Math.PI?1:0;
-      g+=`<path d="M${cx} ${cy}L${cx+r*Math.cos(a0)} ${cy+r*Math.sin(a0)}A${r} ${r} 0 ${large} 1 ${cx+r*Math.cos(a1)} ${cy+r*Math.sin(a1)}Z" fill="${COLS[i%6]}" stroke="#14122b"/>`;
+      if(v>0&&v>=sum-1e-9)g+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${COLS[i%6]}"/>`;else if(v>0)g+=`<path d="M${cx} ${cy}L${cx+r*Math.cos(a0)} ${cy+r*Math.sin(a0)}A${r} ${r} 0 ${large} 1 ${cx+r*Math.cos(a1)} ${cy+r*Math.sin(a1)}Z" fill="${COLS[i%6]}" stroke="#14122b"/>`;
       g+=`<rect x="200" y="${40+i*18}" width="10" height="10" rx="2" fill="${COLS[i%6]}"/><text x="215" y="${49+i*18}" fill="#ecebf7">${t(labels[i]||'')} ${Math.round(v/sum*100)}%</text>`;a0=a1});
     return g+'</svg>';
   }
@@ -398,7 +402,7 @@ async function renderFigs(root){
       if(lang==='chart')box.innerHTML=svgImg(chartSvg(JSON.parse(body)));
       else if(lang==='svg'){if(!/^<svg[\s>]/i.test(body)||/<script|on\w+=|href=|<image|<foreignObject/i.test(body))throw new Error('unsafe');const sv=body.includes('xmlns')?body:body.replace('<svg','<svg xmlns="http://www.w3.org/2000/svg"');box.innerHTML=svgImg(sv)}
       else if(lang==='mermaid'){
-        mermaidP=mermaidP||import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(m=>{m.default.initialize({startOnLoad:false,securityLevel:'strict',theme:'dark',fontFamily:'LevelUp,system-ui',themeVariables:{primaryColor:'#24224a',primaryBorderColor:'#22d3ee',primaryTextColor:'#ecebf7',lineColor:'#7dd3fc',fontSize:'14px'}});return m.default});
+        mermaidP=mermaidP||import('https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs').then(m=>{m.default.initialize({startOnLoad:false,securityLevel:'strict',htmlLabels:false,flowchart:{htmlLabels:false},theme:'dark',fontFamily:'LevelUp,system-ui',themeVariables:{primaryColor:'#24224a',primaryBorderColor:'#22d3ee',primaryTextColor:'#ecebf7',lineColor:'#7dd3fc',fontSize:'14px'}});return m.default});
         const M=await mermaidP;const {svg}=await M.render('mm'+Math.random().toString(36).slice(2),body);box.innerHTML=svgImg(svg);
       }
     }catch(e){box.innerHTML=`<pre>${esc(body)}</pre>`}
@@ -416,7 +420,7 @@ function qa(){
   const list=$('#qalist');list.scrollTop=list.scrollHeight;$('#main').scrollTop=$('#main').scrollHeight;
   document.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{if(!u){VIBE_AUTH.login();return}$('#qin').value=b.dataset.ex;$('#qin').focus()});
   const c=$('#qclear');if(c)c.onclick=()=>{qaLog.length=0;saveQa();qa()};
-  const inp=$('#qin');if(inp)inp.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#qaf').requestSubmit()}};
+  const inp=$('#qin');if(inp)inp.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#qaf').dispatchEvent(new Event('submit',{cancelable:true}))}};
   $('#qaf').onsubmit=async e=>{
     e.preventDefault();const q=$('#qin').value.trim();if(!q||!u)return;
     const history=qaLog.slice(-6);qaLog.push({role:'user',content:q});saveQa();qa();
@@ -427,8 +431,9 @@ function qa(){
       const tok=await VIBE_AUTH.token();
       const r=await fetch(QA_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify({q,history})});
       const d=await r.json();ans=r.ok?d.a:(d.message||'답변을 받지 못했어요.');
-    }catch(err){ans='연결하지 못했어요. 인터넷 연결을 확인하고 다시 보내 주세요.'}
-    qaLog.push({role:'assistant',content:ans});saveQa();qa();
+      if(!r.ok)throw new Error(ans);
+    }catch(err){qaLog.pop();saveQa();if(location.hash==='#/qa'){qa();$('#qin').value=q;const w=$('#qalist');w.insertAdjacentHTML('beforeend',`<div class="msg assistant err">${esc(err.message&&err.message!=='Failed to fetch'?err.message:'연결하지 못했어요. 인터넷 연결을 확인하고 다시 보내 주세요.')}</div>`)}return}
+    qaLog.push({role:'assistant',content:ans});saveQa();if(location.hash==='#/qa'){qa();const i=$('#qin');if(i&&matchMedia('(pointer:fine)').matches)i.focus()}
   };
 }
 

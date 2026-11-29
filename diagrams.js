@@ -26,7 +26,7 @@ edges:[{f:'pc',t:'gh',l:'1 올리기'},{f:'gh',t:'ac',l:'2 자동 실행'},{f:'a
 note:'코드를 올리면 Actions가 빌드하고 사이트 주소에 반영해요.'},
 {at:3,title:'정해진 시간에 도는 Actions',lanes:[
 [{id:'cr',n:'정한 시각',s:'cron',k:'key'}],
-[{id:'ac',n:'Actions',s:'로봇이 일함',k:'svc'}],
+[{id:'ac',n:'Actions',s:'자동 실행',k:'svc'}],
 [{id:'fl',n:'순위 파일',s:'찌릿 범퍼',k:'file'}],
 [{id:'pg',n:'Pages',s:'사이트에 표시',k:'ext'}]],
 edges:[{f:'cr',t:'ac',l:'1 시각 됨'},{f:'ac',t:'fl',l:'2 요약 생성'},{f:'fl',t:'pg',l:'3 반영'}],
@@ -119,7 +119,7 @@ vibe:[
 [{id:'ck',n:'눈으로 확인',s:'직접 눌러 봄',k:'user'}],
 [{id:'nx',n:'다음 단계',s:'로그인 붙이기',k:'app'}]],
 edges:[{f:'ask',t:'run',l:'1 요청'},{f:'run',t:'ck',l:'2 실행'},{f:'ck',t:'nx',l:'3 맞으면'},{f:'ck',t:'ask',l:'3 틀리면'}],
-note:'한 단계마다 확인하고, 맞으면 다음으로 틀리면 같은 요청을 고쳐서 다시 해요.'}],
+note:'한 단계마다 확인해요. 맞으면 다음 단계로 가고, 틀리면 같은 요청을 고쳐서 다시 해요.'}],
 fix:[
 {at:2,title:'에러를 고치는 순서',lanes:[
 [{id:'er',n:'에러 복사',s:'통째로',k:'warn'}],

@@ -40,11 +40,13 @@ async function verifyFirebase(token, project) {
   if (head.alg !== "RS256") throw new Error("alg");
   if (body.aud !== project || body.iss !== `https://securetoken.google.com/${project}`) throw new Error("aud");
   if (!(body.exp > now) || !(body.iat <= now + 300) || !body.sub) throw new Error("exp");
-  if (Date.now() - jwkCache.at > 3600e3) {
-    const r = await fetch(JWKS);
-    jwkCache = { at: Date.now(), keys: (await r.json()).keys || [] };
-  }
-  const jwk = jwkCache.keys.find(k => k.kid === head.kid);
+  if (!(body.auth_time <= now + 300)) throw new Error("auth_time");
+  if (body.firebase && body.firebase.sign_in_provider === "anonymous") throw new Error("anonymous");
+  const load = async () => { const r = await fetch(JWKS); jwkCache = { at: Date.now(), keys: (await r.json()).keys || [] }; };
+  if (Date.now() - jwkCache.at > 3600e3) await load();
+  let jwk = jwkCache.keys.find(k => k.kid === head.kid);
+  // 구글이 키를 바꾼 직후에는 새 키 목록을 한 번 더 받아 본다
+  if (!jwk && Date.now() - jwkCache.at > 60e3) { await load(); jwk = jwkCache.keys.find(k => k.kid === head.kid); }
   if (!jwk) throw new Error("kid");
   const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
   const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64u(s), new TextEncoder().encode(`${h}.${p}`));
@@ -52,8 +54,7 @@ async function verifyFirebase(token, project) {
   return body;
 }
 
-export default {
-  async fetch(req, env) {
+async function handle(req, env) {
     const origin = req.headers.get("Origin") || "";
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
     if (req.method !== "POST" || new URL(req.url).pathname !== "/ask") return json({ error: "not found" }, 404, origin);
@@ -63,8 +64,10 @@ export default {
     try { user = await verifyFirebase((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), env.FIREBASE_PROJECT); }
     catch { return json({ error: "login", message: "로그인이 필요해요." }, 401, origin); }
 
+    if (Number(req.headers.get("Content-Length") || 0) > 40000) return json({ error: "bad", message: "질문이 너무 길어요." }, 413, origin);
     let data;
-    try { data = await req.json(); } catch { return json({ error: "bad" }, 400, origin); }
+    try { data = (await req.json()) || {}; } catch { return json({ error: "bad" }, 400, origin); }
+    if (typeof data !== "object") return json({ error: "bad" }, 400, origin);
     const q = String(data.q || "").trim();
     if (!q || q.length > 1500) return json({ error: "bad", message: "질문은 1~1500자로 써 주세요." }, 400, origin);
     const history = Array.isArray(data.history) ? data.history.slice(-6) : [];
@@ -72,6 +75,7 @@ export default {
 
     const messages = [];
     for (const m of history) {
+      if (!m || typeof m !== "object") continue;
       if ((m.role === "user" || m.role === "assistant") && typeof m.content === "string") messages.push({ role: m.role, content: m.content.slice(0, 2000) });
     }
     while (messages.length && messages[0].role !== "user") messages.shift();
@@ -80,13 +84,21 @@ export default {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: env.MODEL, max_tokens: 2500, system: SYSTEM, messages })
-    });
+      body: JSON.stringify({ model: env.MODEL, max_tokens: 2500, system: SYSTEM, messages }),
+      signal: AbortSignal.timeout(60000)
+    }).catch(() => null);
+    if (!r) return json({ error: "upstream", message: "답변이 너무 오래 걸려요. 잠시 뒤 다시 시도해 주세요." }, 504, origin);
     if (!r.ok) {
       return json({ error: "upstream", message: "답변을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요." }, 502, origin);
     }
     const out = await r.json();
     const a = (out.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
     return json({ a }, 200, origin);
+}
+
+export default {
+  async fetch(req, env) {
+    try { return await handle(req, env); }
+    catch (e) { return json({ error: "server", message: "답변을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요." }, 500, req.headers.get("Origin") || ""); }
   }
 };
