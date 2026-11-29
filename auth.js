@@ -1,6 +1,6 @@
 // Google 로그인(Firebase Auth)과 학습 기록 동기화(Firestore vibeProgress), 관리자 화면
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, collection, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const app = initializeApp({
@@ -28,6 +28,21 @@ function mergeInto(st, r) {
   st.tries = st.tries || {};
   for (const k of Object.keys(r.tries || {})) { const a = st.tries[k] || {}, b = r.tries[k] || {}; st.tries[k] = { a: Math.max(N(a.a), N(b.a)), c: Math.max(N(a.c), N(b.c)) }; }
 }
+// 카카오톡·인스타그램·네이버 같은 앱 안 브라우저는 구글이 로그인을 막아서 바깥 브라우저로 연다
+function inAppBrowser() {
+  const ua = navigator.userAgent || "";
+  if (/KAKAOTALK/i.test(ua)) return "kakao";
+  if (/Line\//i.test(ua)) return "line";
+  if (/Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|everytimeApp|Whale\/.*inapp/i.test(ua)) return /Android/i.test(ua) ? "android" : "ios";
+  return "";
+}
+function openExternal(kind) {
+  const url = location.href;
+  if (kind === "kakao") { location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(url); return; }
+  if (kind === "line") { const u = new URL(url); u.searchParams.set("openExternalBrowser", "1"); location.href = u.toString(); return; }
+  if (kind === "android") { location.href = "intent://" + url.replace(/^https?:\/\//, "") + "#Intent;scheme=https;package=com.android.chrome;end"; return; }
+  alert("이 앱 안에서는 구글 로그인이 막혀 있어요. 오른쪽 위 메뉴에서 \"Safari로 열기\"를 눌러 주세요.");
+}
 // 서버를 처음 읽어 합치기 전에는 올리지 않는다(다른 기기 기록을 덮어쓰지 않게)
 let synced = false;
 async function push(force = false) {
@@ -44,14 +59,18 @@ async function push(force = false) {
 window.VIBE_AUTH = {
   user: null,
   isAdmin: false,
+  // 리디렉션 로그인은 Safari·앱 안 브라우저에서 "missing initial state" 오류가 나서 쓰지 않는다. 팝업만 쓴다
   async login() {
+    const inApp = inAppBrowser();
+    if (inApp) { openExternal(inApp); return; }
     const p = new GoogleAuthProvider(); p.setCustomParameters({ prompt: "select_account" });
     try { await signInWithPopup(auth, p); }
     catch (e) {
       const c = e.code || "";
       if (/popup-closed|cancelled-popup/i.test(c)) return; // 사용자가 창을 닫은 경우
-      if (/popup-blocked|operation-not-supported/i.test(c)) await signInWithRedirect(auth, p);
-      else alert("로그인하지 못했어요. " + c);
+      if (/popup-blocked/i.test(c)) { alert("팝업이 막혔어요. 브라우저 주소창 옆의 팝업 차단을 풀고 다시 눌러 주세요."); return; }
+      if (/operation-not-supported|web-storage-unsupported/i.test(c)) { alert("이 브라우저에서는 로그인할 수 없어요. Safari나 Chrome에서 vibe.sanghak.kr 을 열어 주세요."); return; }
+      alert("로그인하지 못했어요. " + c);
     }
   },
   // 로그아웃하면 이 기기의 기록을 지워, 다음에 로그인한 다른 계정에 섞이지 않게 한다
@@ -67,7 +86,6 @@ window.VIBE_AUTH = {
     return snap.docs.map(d => ({ uid: d.id, ...d.data() }));
   }
 };
-getRedirectResult(auth).catch(() => {});
 onAuthStateChanged(auth, async u => {
   const A = window.VIBE_AUTH;
   A.user = u; A.isAdmin = !!(u && u.email === ADMIN && u.emailVerified);
