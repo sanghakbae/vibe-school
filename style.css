@@ -1,6 +1,6 @@
 /* 네온 유원지 테마 스타일: 학습 지도, 카드형 강의, 게임형 문제. 폰트는 범퍼 게임의 LevelUp */
-@font-face{font-family:LevelUp;src:url(assets/fonts/LevelUp-Regular.woff?v=1795941102) format("woff");font-weight:400;font-display:swap}
-@font-face{font-family:LevelUp;src:url(assets/fonts/LevelUp-Bold.woff?v=1795941102) format("woff");font-weight:700 900;font-display:swap}
+@font-face{font-family:LevelUp;src:url(assets/fonts/LevelUp-Regular.woff?v=1795942589) format("woff");font-weight:400;font-display:swap}
+@font-face{font-family:LevelUp;src:url(assets/fonts/LevelUp-Bold.woff?v=1795942589) format("woff");font-weight:700 900;font-display:swap}
 :root{--bg:#0f0b24;--bg2:#17123a;--card:#1d1748;--card2:#251d5c;--tx:#f1efff;--mu:#a9a3d6;--bd:#3a3179;--cy:#22d3ee;--mg:#f472b6;--ye:#fde047;--vi:#a78bfa;--li:#a3e635;--or:#fb923c;--ok:#4ade80;--okbg:#0f3a2a;--bad:#fb7185;--badbg:#3f1530;--code:#0a0820;--codetx:#dfe3ff}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
