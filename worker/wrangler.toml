@@ -2,6 +2,11 @@ name = "vibe-qa"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
+[[send_email]]
+name = "EMAIL"
+
 [vars]
 FIREBASE_PROJECT = "vibecoding-edu-sanghak"
 MODEL = "claude-sonnet-5-5"
+MAIL_FROM = "vibe@sanghak.kr"
+MAIL_TO = "bae@sanghak.kr,totoriverce@gmail.com"

@@ -262,3 +262,35 @@ button.back{background:none;border:0;padding:4px 0;font:inherit;font-size:13px;c
 .lane{z-index:1}
 .updbar{position:fixed;left:50%;transform:translateX(-50%);top:max(8px,env(safe-area-inset-top));z-index:200;border:0;border-radius:99px;padding:10px 18px;background:var(--cy);color:#0f0b24;font:inherit;font-size:15px;font-weight:800;box-shadow:0 6px 20px #0008;white-space:nowrap;animation:pop .3s}
 .msg.err{color:var(--bad);border-color:var(--bad)}
+/* 승인제 입구 화면 */
+body.gated .tabs,body.gated .top .hud{display:none}
+.gatewrap{display:flex;align-items:center;justify-content:center;min-height:100%}
+.gatecard{width:100%;max-width:420px;text-align:center;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px}
+.gatecard .heroimg{width:120px;margin:0 auto 8px}
+.gatephoto{width:56px;height:56px;border-radius:50%;display:block;margin:0 auto 6px}
+.gatecard p{text-align:left}
+.mrow2{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:6px 8px;margin:6px 0}
+/* 레벨 배너: 제목을 그림 위에 겹치지 않게 한 줄로 따로 둔다 */
+.zbanner{display:flex;flex-direction:column}
+.zt{position:static;padding:6px 10px 0;text-shadow:none}
+.zart svg{height:64px}
+/* 업데이트 버튼은 상단 바를 가리지 않게 하단 탭 위에 띄운다 */
+.updbar{top:auto;bottom:calc(58px + env(safe-area-inset-bottom))}
+body.focus .updbar{bottom:calc(70px + env(safe-area-inset-bottom))}
+/* 팝업 */
+.popwrap{position:fixed;inset:0;z-index:300;background:#0009;display:flex;align-items:flex-end;justify-content:center;padding:12px;padding-bottom:max(12px,env(safe-area-inset-bottom));animation:fade .2s}
+.popcard{width:100%;max-width:440px;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;animation:pop .25s}
+.popcard h2{margin:0 0 6px;color:var(--tx)}
+.popcard .steps{padding-left:1.2em;margin:6px 0}.popcard .steps li{margin:4px 0}
+.popbtns{display:flex;gap:8px;margin-top:12px}.popbtns .btn{flex:1}
+/* 전체 점수표 팝업 */
+.popwrap:has(.popcard.wide){align-items:center}
+.popcard.wide{max-width:960px;max-height:86vh;display:flex;flex-direction:column}
+.sctbl{overflow:auto;flex:1;border:1px solid var(--bd);border-radius:10px;margin-top:6px}
+.sctbl table{border-collapse:separate;border-spacing:0;font-size:13px;width:max-content}
+.sctbl th,.sctbl td{border-bottom:1px solid var(--bd);padding:4px 6px;text-align:center;min-width:44px;white-space:nowrap}
+.sctbl th small,.sctbl td small{display:block;font-size:10px;color:var(--mu);font-weight:400}
+.sctbl tr:first-child th{position:sticky;top:0;background:var(--card2);z-index:2}
+.sctbl tr th:first-child{position:sticky;left:0;background:var(--card2);text-align:left;min-width:110px;max-width:130px;overflow:hidden;text-overflow:ellipsis;z-index:1}
+.sctbl tr:first-child th:first-child{z-index:3}
+.sctbl .sc3{color:var(--li);font-weight:700}.sctbl .sc2{color:var(--cy)}.sctbl .sc1{color:var(--or)}.sctbl .sc0{color:var(--mu)}

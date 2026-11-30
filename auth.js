@@ -1,7 +1,7 @@
 // Google 로그인(Firebase Auth)과 학습 기록 동기화(Firestore vibeProgress), 관리자 화면
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, collection, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const app = initializeApp({
   apiKey: "AIzaSyAUnFzRrdNWkbiXE0YC1DVEWgT343ittGM",
@@ -56,9 +56,31 @@ async function push(force = false) {
     days: N(s.days), last: s.last || "", updatedAt: serverTimestamp()
   });
 }
+// 가입 신청 확인: 문서가 없으면 승인 전 상태로 만든다. 승인은 관리자만 할 수 있다
+async function checkMember(u) {
+  const ref = doc(db, "vibeMembers", u.uid);
+  let r = await getDoc(ref);
+  if (!r.exists()) {
+    await setDoc(ref, { email: u.email, name: (u.displayName || "").slice(0, 100), photo: (u.photoURL || "").slice(0, 500), approved: false, requestedAt: serverTimestamp() });
+    r = await getDoc(ref);
+    // 관리자에게 새 신청 메일을 보낸다(실패해도 신청은 그대로 남는다)
+    u.getIdToken().then(t => fetch("https://vibe-qa.totoriverce.workers.dev/signup", { method: "POST", headers: { "Authorization": "Bearer " + t, "Content-Type": "application/json" }, body: "{}" })).catch(() => {});
+  }
+  return r.data() || {};
+}
 window.VIBE_AUTH = {
   user: null,
   isAdmin: false,
+  ready: false,
+  approved: false,
+  member: null,
+  // 승인 대기 화면의 "다시 확인" 버튼
+  async recheck() { const u = auth.currentUser; if (!u) return; await startSession(u); window.VIBE.refresh(); },
+  async members() {
+    const snap = await getDocs(collection(db, "vibeMembers"));
+    return snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+  },
+  async setApproved(uid, v) { await updateDoc(doc(db, "vibeMembers", uid), { approved: !!v, approvedAt: serverTimestamp() }); },
   // 리디렉션 로그인은 Safari·앱 안 브라우저에서 "missing initial state" 오류가 나서 쓰지 않는다. 팝업만 쓴다
   async login() {
     const inApp = inAppBrowser();
@@ -86,15 +108,24 @@ window.VIBE_AUTH = {
     return snap.docs.map(d => ({ uid: d.id, ...d.data() }));
   }
 };
+// 로그인한 사람의 승인 여부를 확인하고, 승인된 사람만 기록을 합치고 올린다
+async function startSession(u) {
+  const A = window.VIBE_AUTH;
+  synced = false; A.approved = false; A.member = null;
+  try { A.member = await checkMember(u); } catch (e) { console.warn("member", e); }
+  A.approved = A.isAdmin || !!(A.member && A.member.approved === true);
+  if (!A.approved) return;
+  try { const r = await getDoc(doc(db, "vibeProgress", u.uid)); mergeInto(window.VIBE.st, r.exists() ? r.data() : null); window.VIBE.saveLocal(); synced = true; await push(true); }
+  catch (e) { console.warn("sync", e); }
+}
 onAuthStateChanged(auth, async u => {
   const A = window.VIBE_AUTH;
   A.user = u; A.isAdmin = !!(u && u.email === ADMIN && u.emailVerified);
-  synced = false;
-  if (u) {
-    try { const r = await getDoc(doc(db, "vibeProgress", u.uid)); mergeInto(window.VIBE.st, r.exists() ? r.data() : null); window.VIBE.saveLocal(); synced = true; await push(true); }
-    catch (e) { console.warn("sync", e); }
-  }
+  synced = false; A.approved = false;
+  if (u) await startSession(u);
+  A.ready = true;
   window.VIBE.refresh();
+  if (u && window.VIBE.afterLogin) window.VIBE.afterLogin();
 });
 // 창을 닫거나 다른 앱으로 넘어갈 때 기다리던 기록을 바로 올린다
 const flushIfPending = () => { if (timer) window.VIBE_AUTH.flush(); };

@@ -54,15 +54,49 @@ async function verifyFirebase(token, project) {
   return body;
 }
 
+// 새 수강 신청이 들어오면 관리자에게 메일로 알린다. 같은 사람은 이 인스턴스에서 한 번만 보낸다
+const notified = new Set();
+async function signup(user, req, env, origin) {
+  const idToken = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  const m = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT}/databases/(default)/documents/vibeMembers/${user.sub}`, { headers: { Authorization: "Bearer " + idToken } }).catch(() => null);
+  const d = m && m.ok ? await m.json().catch(() => null) : null;
+  const f = d && d.fields;
+  if (!f || (f.approved && f.approved.booleanValue === true)) return json({ ok: false, reason: "not pending" }, 200, origin);
+  // 신청 직후 10분 안에만 알린다(같은 신청으로 메일을 반복해 보내지 못하게)
+  const at = Date.parse((f.requestedAt && f.requestedAt.timestampValue) || 0);
+  if (!(Date.now() - at < 10 * 60e3) || notified.has(user.sub)) return json({ ok: false, reason: "old" }, 200, origin);
+  notified.add(user.sub);
+  const email = (f.email && f.email.stringValue) || user.email || "";
+  const name = (f.name && f.name.stringValue) || "";
+  const text = `새 수강 신청이 들어왔어요.\n\n이름: ${name}\n이메일: ${email}\n신청 시각: ${new Date(at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}\n\n승인하려면 관리 화면을 열어 주세요.\nhttps://vibe.sanghak.kr/#/admin`;
+  const sent = [];
+  for (const to of String(env.MAIL_TO || "").split(",").map(s => s.trim()).filter(Boolean)) {
+    try { await env.EMAIL.send({ to, from: { email: env.MAIL_FROM, name: "바이브코딩 입문" }, subject: `[바이브코딩] 수강 신청: ${name || email}`, text }); sent.push(to); }
+    catch (e) { console.log("mail fail", to, String(e && e.message || e)); }
+  }
+  return json({ ok: sent.length > 0, sent: sent.length }, 200, origin);
+}
+
 async function handle(req, env) {
     const origin = req.headers.get("Origin") || "";
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
-    if (req.method !== "POST" || new URL(req.url).pathname !== "/ask") return json({ error: "not found" }, 404, origin);
+    const path = new URL(req.url).pathname;
+    if (req.method !== "POST" || (path !== "/ask" && path !== "/signup")) return json({ error: "not found" }, 404, origin);
     if (!ORIGINS.includes(origin)) return json({ error: "origin" }, 403, origin);
 
     let user;
     try { user = await verifyFirebase((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), env.FIREBASE_PROJECT); }
     catch { return json({ error: "login", message: "로그인이 필요해요." }, 401, origin); }
+
+    if (path === "/signup") return signup(user, req, env, origin);
+
+    // 관리자가 승인한 수강생만 질문할 수 있다(본인 토큰으로 자기 승인 문서를 읽는다)
+    const idToken = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    if (!(user.email === "totoriverce@gmail.com" && user.email_verified)) {
+      const m = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT}/databases/(default)/documents/vibeMembers/${user.sub}`, { headers: { Authorization: "Bearer " + idToken } }).catch(() => null);
+      const d = m && m.ok ? await m.json().catch(() => null) : null;
+      if (!(d && d.fields && d.fields.approved && d.fields.approved.booleanValue === true)) return json({ error: "approval", message: "관리자 승인 후에 질문할 수 있어요." }, 403, origin);
+    }
 
     if (Number(req.headers.get("Content-Length") || 0) > 40000) return json({ error: "bad", message: "질문이 너무 길어요." }, 413, origin);
     let data;
