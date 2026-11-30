@@ -300,3 +300,7 @@ body.focus .updbar{bottom:calc(70px + env(safe-area-inset-bottom))}
 .zt b{line-height:1.2}
 .zart{order:1;flex:1;min-width:0;display:flex;justify-content:flex-end;align-items:stretch;opacity:.85}
 .zart svg{height:100%;width:auto;max-width:100%}
+/* 홈 화면 앱(iOS)에서 100dvh가 상태바와 홈 바 영역을 빼고 계산돼 아래가 비는 문제: 화면 네 모서리에 직접 붙인다 */
+html{height:100%;background:var(--bg)}
+body{position:fixed;top:0;right:0;bottom:0;left:0;height:auto;min-height:0}
+.tabs{flex:none;padding-bottom:max(6px,env(safe-area-inset-bottom))}
