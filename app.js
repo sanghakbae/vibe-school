@@ -301,8 +301,9 @@ function me(){
   <div class="rgrid"><div><b>${done}/${LESSONS.length}</b><small>완료한 강의</small></div><div><b>${stars}</b><small>모은 별</small></div><div><b>${streakNow()}일</b><small>연속 학습</small></div></div>
   <h2>함께 공부할 친구</h2><div class="pick">${Object.entries(CHARS).map(([k,v])=>`<button class="pc2 ${me_()===k?'on':''}" data-c="${k}"><img src="assets/chars/${k}.webp" alt=""><span>${v}</span></button>`).join('')}</div>
   <h2>강의별 기록</h2>${LESSONS.map(l=>`<a class="rowl" href="#/l/${l.id}"><span>${esc(l.title)}</span><span class="rs">${'★'.repeat(st.stars[l.id]||0)}${'☆'.repeat(3-(st.stars[l.id]||0))} ${st.best[l.id]!=null?st.best[l.id]+'점':''}</span></a>`).join('')}
+  ${standalone()?'':'<button class="btn ghost full" id="install" style="margin:10px 0 0">홈 화면에 앱으로 설치</button>'}
   <div class="nav"><a class="btn ghost" href="assets/architecture.pdf" target="_blank">원본 자료(PDF)</a><button class="btn ghost" id="reset">기록 지우기</button></div></div>`;
-  bindAcct();
+  bindAcct();const ib=$('#install');if(ib)ib.onclick=()=>installPrompt(true);
   document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{st.char=b.dataset.c;save();sfx.tap();me()});
   $('#reset').onclick=async()=>{if(!confirm('모든 학습 기록을 지울까요?'))return;Object.assign(st,{done:{},best:{},stars:{},tries:{},qdone:{},xp:0,days:0,last:''});saveLocal();if(window.VIBE_AUTH)await VIBE_AUTH.reset();localStorage.removeItem(KEY);location.reload()};
 }
@@ -322,6 +323,7 @@ async function admin(){
   const A=window.VIBE_AUTH;
   if(!A||!A.isAdmin){$('#main').innerHTML=`<div class="wrap"><h1>관리</h1><p class="meta">관리자 계정으로 로그인해야 볼 수 있어요.</p>${acct()}</div>`;bindAcct();return}
   $('#main').innerHTML=`<div class="wrap"><h1>학습자 현황</h1><p class="meta">불러오는 중이에요.</p></div>`;
+  let mem=[];try{mem=await A.members()}catch(e){}
   let rows;try{rows=await A.list()}catch(e){$('#main').innerHTML=`<div class="wrap"><h1>학습자 현황</h1><div class="call warn"><b>불러오지 못했어요</b>${esc(e.code||e.message)}</div></div>`;return}
   const total=LESSONS.length,sort=sessionStorage.getItem('as')||'xp';
   const ts=r=>r.updatedAt&&r.updatedAt.toDate?r.updatedAt.toDate():null;
@@ -330,14 +332,28 @@ async function admin(){
   rows.sort((a,b)=>sort==='name'?(a.name||'').localeCompare(b.name||''):sort==='recent'?((b.t||0)-(a.t||0)):sort==='done'?b.n-a.n:(b.xp||0)-(a.xp||0));
   const fmt=d=>d?`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:'';
   const avgDone=rows.length?Math.round(rows.reduce((a,r)=>a+r.n,0)/rows.length*10)/10:0;
-  $('#main').innerHTML=`<div class="wrap"><h1>학습자 현황</h1>
+  const pend=mem.filter(m=>m.approved!==true),ok=mem.filter(m=>m.approved===true);
+  const mrow=(m,on)=>`<div class="mrow2"><span class="who2"><b>${esc(m.name||m.email)}</b><small>${esc(m.email||'')}</small></span>${on?`<button class="btn ghost sm" data-ap="${esc(m.uid)}" data-v="0">승인 취소</button>`:`<button class="btn sm go2" data-ap="${esc(m.uid)}" data-v="1">승인</button>`}</div>`;
+  $('#main').innerHTML=`<div class="wrap"><h1>수강 신청</h1>
+  ${pend.length?pend.map(m=>mrow(m,false)).join(''):'<p class="meta">기다리는 신청이 없어요.</p>'}
+  <details class="lrn"><summary><b>승인된 수강생 ${ok.length}명</b></summary>${ok.map(m=>mrow(m,true)).join('')}</details>
+  <h1>학습자 현황</h1>
   <div class="rgrid"><div><b>${rows.length}</b><small>학습자</small></div><div><b>${rows.reduce((s,r)=>s+r.ans,0)}</b><small>푼 문제 합계</small></div><div><b>${avgDone}</b><small>평균 완료 강의</small></div></div>
+  <button class="btn full" id="scoreall" style="margin:4px 0 8px">전체 수강생 점수표 보기</button>
   <div class="chips">${[['xp','XP순'],['done','진도순'],['recent','최근순'],['name','이름순']].map(([k,v])=>`<button class="chip ${sort===k?'on':''}" data-s="${k}">${v}</button>`).join('')}</div>
   ${rows.map((r,i)=>`<details class="lrn"><summary><span class="who2"><b>${esc(r.name||r.email)}</b><small>${esc(r.email||'')} · ${fmt(r.t)}</small></span><span class="sc"><b>${r.n}/${total}</b><small>Lv.${Math.floor((r.xp||0)/100)+1} · 푼 문제 ${r.ans} · 정답률 ${r.ans?Math.round(r.cor/r.ans*100):0}%</small></span></summary>
    <div class="pbar"><i style="width:${r.n/total*100}%"></i></div>
    <table class="mini"><tr><th>강의</th><th>푼 문제</th><th>최고</th><th>별</th></tr>${[...LESSONS.map(l=>[l.id,l.title]),['final','종합 문제']].map(([k,t])=>{const T=r.tries[k];return `<tr class="${(r.done&&r.done[k])||T?'':'dim'}"><td>${esc(t)}</td><td>${T?`${T.c}/${T.a}`:'-'}</td><td>${r.best&&r.best[k]!=null?r.best[k]+'점':'-'}</td><td>${'★'.repeat((r.stars||{})[k]||0)}</td></tr>`}).join('')}</table></details>`).join('')||'<p class="meta">아직 로그인한 학습자가 없어요.</p>'}
   </div>`;
   document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{sessionStorage.setItem('as',b.dataset.s);admin()});
+  $('#scoreall').onclick=()=>{
+    const cols=[...LESSONS.map(l=>[l.id,l.title]),['final','종합']];
+    const cell=(r,k)=>{const v=r.best&&r.best[k];const T=r.tries&&r.tries[k];if(v==null&&!T)return '<td class="sc0">-</td>';const cls=v>=85?'sc3':v>=70?'sc2':v!=null?'sc1':'sc0';return `<td class="${cls}">${v!=null?v:'-'}${T?`<small>${T.c}/${T.a}</small>`:''}</td>`};
+    const body=rows.map(r=>`<tr><th>${esc(r.name||r.email)}<small>${r.ans?Math.round(r.cor/r.ans*100):0}% · ${r.n}/${total}</small></th>${cols.map(([k])=>cell(r,k)).join('')}</tr>`).join('');
+    const head=`<tr><th>수강생</th>${cols.map(([k,t],i)=>`<th title="${esc(t)}">${i<LESSONS.length?i+1:'종합'}<small>${esc(t.slice(0,6))}</small></th>`).join('')}</tr>`;
+    popup({title:`전체 수강생 점수표 (${rows.length}명)`,wide:true,ok:'닫기',html:rows.length?`<p class="meta">숫자는 강의별 최고 점수, 아래 작은 숫자는 맞힌 문제/푼 문제예요. 70점 이상이 완료예요.</p><div class="sctbl"><table>${head}${body}</table></div>`:'<p>아직 기록이 있는 수강생이 없어요.</p>'});
+  };
+  document.querySelectorAll('[data-ap]').forEach(b=>b.onclick=async()=>{const v=b.dataset.v==='1';if(!v&&!confirm('승인을 취소하면 이 사람은 강의를 볼 수 없어요. 취소할까요?'))return;b.disabled=true;try{await A.setApproved(b.dataset.ap,v);admin()}catch(e){alert('바꾸지 못했어요. '+(e.code||e.message));b.disabled=false}});
 }
 
 /* Q&A: Worker가 로그인 토큰을 확인하고 Claude에게 대신 묻는다 */
@@ -437,15 +453,53 @@ function qa(){
   };
 }
 
+/* 승인제: 로그인하고 관리자가 승인한 사람만 강의를 볼 수 있다 */
+let gateSlow=false;setTimeout(()=>{gateSlow=true;if(!(window.VIBE_AUTH&&VIBE_AUTH.ready))gate()},8000);
+function gate(){
+  const A=window.VIBE_AUTH;
+  document.body.classList.add('gated');
+  if(!A||!A.ready){$('#main').innerHTML=`<div class="wrap gatewrap"><div class="gatecard"><h1>바이브코딩 입문</h1><p class="meta">${gateSlow?'로그인 기능을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.':'불러오는 중이에요.'}</p></div></div>`;return}
+  if(!A.user){$('#main').innerHTML=`<div class="wrap gatewrap"><div class="gatecard"><img class="heroimg" src="assets/chars/hero.webp" alt=""><h1>바이브코딩 입문</h1><p>코딩을 몰라도 AI에게 말로 시켜서 서비스를 만드는 법을 배워요.</p><p class="meta">승인된 수강생만 들어올 수 있어요. Google로 로그인하면 수강 신청이 접수되고, 관리자가 승인하면 바로 시작할 수 있어요.</p><button class="btn gbtn full" id="login">Google로 로그인</button></div></div>`;bindAcct();return}
+  $('#main').innerHTML=`<div class="wrap gatewrap"><div class="gatecard">${A.user.photoURL?`<img class="gatephoto" src="${esc(A.user.photoURL)}" alt="" referrerpolicy="no-referrer">`:''}<h1>승인을 기다리고 있어요</h1><p>${esc(A.user.email)} 계정으로 수강 신청이 접수됐어요. 관리자가 승인하면 강의를 볼 수 있어요.</p><button class="btn full" id="recheck">승인됐는지 다시 확인</button><button class="btn ghost full" id="logout" style="margin-top:8px">다른 계정으로 로그인</button></div></div>`;
+  bindAcct();$('#recheck').onclick=async e=>{e.target.disabled=true;e.target.textContent='확인하는 중이에요';await VIBE_AUTH.recheck()};
+}
+
 function route(){
   if(!/^#\/l\//.test(location.hash))TTS.stop();
   const [,a,b,c]=(location.hash||'#/').split('/');
+  const A=window.VIBE_AUTH;
+  if(!A||!A.ready||!A.user||!A.approved){TTS.stop();return gate()}
+  document.body.classList.remove('gated');
   chrome(a==='l'||a==='q'?b:a==='projects'||a==='p'?'projects':a==='final'?'final':a==='me'?'me':a==='admin'?'admin':a==='qa'?'qa':'home');
   document.body.classList.toggle('focus',a==='l'||a==='q');
   $('#main').scrollTop=0;
   if(a==='l')lesson(b,+c||0);else if(a==='q')quiz(b);else if(a==='projects')projects();else if(a==='p')project(+b);else if(a==='final')quiz('final');else if(a==='me')me();else if(a==='admin')admin();else if(a==='qa')qa();else home();
 }
 document.addEventListener('click',e=>{const c=e.target.closest('[data-copy]');if(c){navigator.clipboard.writeText(c.parentElement.innerText.replace(/^복사\s*/,'').replace(/^.*\n/,''));c.textContent='복사됨';setTimeout(()=>c.textContent='복사',1200)}});
+
+/* 팝업 창 하나: 업데이트 알림과 홈 화면 설치 안내에 쓴다 */
+function popup({title,body,ok,cancel,onOk,onCancel,html,wide}){
+  document.querySelectorAll('.popwrap').forEach(e=>e.remove());
+  const w=document.createElement('div');w.className='popwrap';
+  w.innerHTML=`<div class="popcard${wide?' wide':''}" role="dialog" aria-modal="true"><h2>${esc(title)}</h2>${html||`<p>${esc(body)}</p>`}<div class="popbtns">${cancel?`<button class="btn ghost" data-pc>${esc(cancel)}</button>`:''}<button class="btn go2" data-po>${esc(ok)}</button></div></div>`;
+  document.body.appendChild(w);
+  const close=()=>w.remove();
+  w.querySelector('[data-po]').onclick=()=>{close();onOk&&onOk()};
+  const c=w.querySelector('[data-pc]');if(c)c.onclick=()=>{close();onCancel&&onCancel()};
+}
+/* 웹앱(홈 화면) 설치 안내: 로그인한 뒤 한 번 띄운다. 이미 설치해서 연 경우와 "다시 보지 않기"를 고른 경우는 띄우지 않는다 */
+let installEvt=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e});
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+function installPrompt(force){
+  if(standalone())return;
+  if(!force&&localStorage.getItem('vibe-install-hide'))return;
+  const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const hide=()=>localStorage.setItem('vibe-install-hide','1');
+  if(installEvt){popup({title:'앱처럼 설치해서 써요',body:'홈 화면에 바이브코딩 아이콘을 만들면 주소를 칠 필요 없이 바로 열려요.',ok:'설치하기',cancel:'다음에',onOk:async()=>{installEvt.prompt();const r=await installEvt.userChoice.catch(()=>null);installEvt=null;if(r&&r.outcome==='accepted')hide()},onCancel:hide});return}
+  if(ios){popup({title:'홈 화면에 추가해요',html:`<p>앱처럼 바로 열 수 있게 아이콘을 만들어요.</p><ol class="steps"><li>화면 아래(또는 위)의 <b>공유</b> 버튼을 눌러요.</li><li><b>홈 화면에 추가</b>를 눌러요.</li><li>오른쪽 위의 <b>추가</b>를 눌러요.</li></ol><p class="meta">Safari에서만 돼요. 다른 앱 안에서 열었다면 Safari로 열어 주세요.</p>`,ok:'알겠어요',cancel:'다시 보지 않기',onOk:hide,onCancel:hide});return}
+  popup({title:'홈 화면에 추가해요',html:`<p>브라우저 메뉴(⋮)에서 <b>홈 화면에 추가</b> 또는 <b>앱 설치</b>를 누르면 앱처럼 열 수 있어요.</p>`,ok:'알겠어요',cancel:'다시 보지 않기',onOk:hide,onCancel:hide});
+}
 
 /* 새 버전 알림: 배포 때 만든 version.json과 지금 불러온 버전이 다르면 업데이트 버튼을 띄운다 */
 const BUILD=((document.querySelector('script[src*="app.js"]')||{}).src||'').match(/[?&]v=([^&]+)/)?.[1]||'';
@@ -455,11 +509,12 @@ async function checkUpdate(){
   try{
     const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;
     const {v}=await r.json();
-    if(v&&v!==BUILD){updShown=true;const b=document.createElement('button');b.className='updbar';b.textContent='새 버전이 나왔어요. 눌러서 업데이트';b.onclick=()=>{const u=new URL(location.href);u.searchParams.set('u',Date.now());location.replace(u.toString())};document.body.appendChild(b)}
+    if(v&&v!==BUILD){updShown=true;popup({title:'새 버전이 나왔어요',body:'문제와 화면이 고쳐졌어요. 업데이트하면 바로 새 버전으로 열려요. 지금까지의 학습 기록은 그대로 남아요.',ok:'지금 업데이트',cancel:'나중에',onOk:()=>{const u=new URL(location.href);u.searchParams.set('u',Date.now());location.replace(u.toString())},onCancel:()=>{updShown=false;setTimeout(checkUpdate,10*60e3)}})}
   }catch(e){}
 }
 setInterval(checkUpdate,60000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
 setTimeout(checkUpdate,3000);
-window.VIBE={st,saveLocal,refresh(){const h=location.hash;if(!/^#\/(l|q)\//.test(h))route();else chrome(h.split('/')[2])}};
+window.VIBE={st,saveLocal,afterLogin(){setTimeout(()=>installPrompt(false),1200)},refresh(){const h=location.hash;if(!/^#\/(l|q)\//.test(h))route();else chrome(h.split('/')[2])}};
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 addEventListener('hashchange',route);route();
