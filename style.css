@@ -311,3 +311,6 @@ body{position:fixed;top:0;right:0;bottom:0;left:0;height:auto;min-height:0}
 .advl.on{border-color:var(--ye);color:var(--ye)}
 .btn.adv{margin:6px 0}
 .rowl.sub{padding-left:12px;font-size:13px;color:var(--mu)}
+/* 틀린 문제 다시 풀기 */
+.btn.wrongbtn{margin:6px 0;background:var(--card2);color:var(--tx);border:1px solid var(--mg);box-shadow:0 3px 0 #831843}
+.btn.wrongbtn small{color:var(--mu);opacity:1}

@@ -157,7 +157,7 @@ function nextLesson(){return LESSONS.find(l=>!st.done[l.id])||LESSONS[LESSONS.le
 function home(){
   const nx=nextLesson(),doneN=LESSONS.filter(l=>st.done[l.id]).length;
   const msg=!doneN?'첫 강의부터 시작해요.':streakNow()>1?`${streakNow()}일 연속으로 공부했어요.`:doneN===LESSONS.length?'모든 강의를 끝냈어요. 종합 문제가 남았어요.':'지난번에 멈춘 강의부터 이어서 해요.';
-  let h=`<div class="wrap"><section class="hero"><div class="mascot"><img class="heroimg" src="assets/chars/hero.webp" alt="범퍼카를 탄 너구리"></div><div class="hbody"><div class="say">${esc(msg)}</div><div class="who">${esc(title())} · Lv.${level()} · ${st.xp}XP</div><a class="btn go" href="#/l/${nx.id}">${doneN?'이어서 배우기':'시작하기'}<small>${esc(nx.title)}</small></a></div></section>${acct()}`;
+  let h=`<div class="wrap"><section class="hero"><div class="mascot"><img class="heroimg" src="assets/chars/hero.webp" alt="범퍼카를 탄 너구리"></div><div class="hbody"><div class="say">${esc(msg)}</div><div class="who">${esc(title())} · Lv.${level()} · ${st.xp}XP</div><a class="btn go" href="#/l/${nx.id}">${doneN?'이어서 배우기':'시작하기'}<small>${esc(nx.title)}</small></a></div></section>${wrongCard()}${acct()}`;
   const groups=[...new Set(LESSONS.map(l=>l.g))];
   groups.forEach(g=>{
     const ls=LESSONS.filter(l=>l.g===g),dn=ls.filter(l=>st.done[l.id]).length;
@@ -203,7 +203,8 @@ function lesson(id,step=0){
 function qText(q){if(q.k!=='blank'||!q.ans)return q.q;const runs=q.q.match(/○+/g)||[];if(runs.length!==1)return q.q;const n=[...String(q.ans[0]).replace(/\s/g,'')].length;return q.q.replace(/○+/,'○'.repeat(n))}
 function ansText(q){const k=q.k||'mc';return k==='order'?q.items.join(', '):k==='match'?q.pairs.map(p=>p[0]+' = '+p[1]).join(' / '):k==='blank'?q.ans[0]:k==='ox'?(q.a===0?'맞아요':'틀려요'):q.o[q.a]}
 function quiz(id,adv){
-  const l=id==='final'?{id:'final',title:'종합 문제',q:FINAL}:LESSONS.find(x=>x.id===id);if(!l)return home();
+  const l=id==='final'?{id:'final',title:'종합 문제',q:FINAL}:id==='wrong'?{id:'wrong',title:'틀린 문제',q:wrongList()}:LESSONS.find(x=>x.id===id);if(!l)return home();
+  if(id==='wrong'&&!l.q.length)return me();
   if(adv&&!(l.adv&&l.adv.length))return quiz(id);
   // 심화 문제는 기록을 "강의id:adv" 칸에 따로 남긴다
   const K=adv?id+':adv':id;
@@ -220,16 +221,18 @@ function quiz(id,adv){
     if(k==='blank')body=`<input id="ans" class="inp" placeholder="정답을 입력해요" autocomplete="off"><p class="meta">힌트: ${esc(q.hint)}</p><button class="btn full" id="chk">확인</button>`;
     if(k==='order'){const sh=q.items.map((t,i)=>[t,i]).sort(()=>Math.random()-.5);body=`<p class="meta">순서대로 눌러요. 잘못 눌렀으면 위 목록에서 눌러 빼요.</p><div id="picked" class="picked"></div><div id="pool">${sh.map(([t,i])=>`<button class="opt" data-o="${i}">${esc(t)}</button>`).join('')}</div><button class="btn full" id="chk">확인</button>`}
     if(k==='match'){const rs=q.pairs.map(p=>p[1]).sort(()=>Math.random()-.5);body=`${q.pairs.map((p,i)=>`<div class="mrow"><b>${esc(p[0])}</b><select data-m="${i}"><option value="">고르기</option>${rs.map(r=>`<option>${esc(r)}</option>`).join('')}</select></div>`).join('')}<button class="btn full" id="chk">확인</button>`}
-    $('#main').innerHTML=`<div class="wrap qwrap"><div class="qtop"><a class="back" href="#/l/${id}">나가기</a><div class="seg">${Q.map((_,j)=>`<i class="${j<n?'d':j===n?'n':''}"></i>`).join('')}</div>${ttsBtn()}<button class="snd" id="snd">${st.sound?'소리 켬':'소리 끔'}</button></div>
+    $('#main').innerHTML=`<div class="wrap qwrap"><div class="qtop"><a class="back" href="${id==='wrong'?'#/me':'#/l/'+id}">나가기</a><div class="seg">${Q.map((_,j)=>`<i class="${j<n?'d':j===n?'n':''}"></i>`).join('')}</div>${ttsBtn()}<button class="snd" id="snd">${st.sound?'소리 켬':'소리 끔'}</button></div>
     <div class="qmeta"><span class="tag">${tag}</span><span class="tag lv${q.d||1}">${LV[q.d||1]}</span>${combo>1?`<span class="combo">${combo}연속</span>`:''}<span class="meta">${n+1}/${Q.length}</span></div>
     <h1 class="qq">${esc(qText(q))}</h1>${body}<div id="fb"></div></div>`;
     TTS.stop();bindTts(()=>{const o=[{el:$('.qq'),t:$('.qq').innerText}];document.querySelectorAll('#opts .opt,#pool .opt,.mrow b').forEach((e,i)=>o.push({el:e,t:(e.matches('.mrow b')?'':(i+1)+'번, ')+e.innerText}));if(k==='blank')o.push({el:$('.meta'),t:$('#main .meta:not(.qmeta .meta)')?.innerText||''});return o});
     $('#snd').onclick=e=>{st.sound=st.sound?0:1;save();e.target.textContent=st.sound?'소리 켬':'소리 끔'};
     const finish=right=>{
       touchDay();
-      if(right){ok++;combo++;best=Math.max(best,combo);const g=10*(q.d||1)+Math.min(combo-1,5)*2;st.qdone=st.qdone||{};const qk=K+':'+String(q.q).slice(0,60);if(!st.qdone[qk]){st.qdone[qk]=1;gain+=g;st.xp+=g}sfx.ok()}else{wrong.push(q);combo=0;sfx.bad()}
+      if(right){ok++;combo++;best=Math.max(best,combo);const g=10*(q.d||1)+Math.min(combo-1,5)*2;st.qdone=st.qdone||{};const qk=(q._k||K)+':'+String(q.q).slice(0,60);if(!st.qdone[qk]){st.qdone[qk]=1;gain+=g;st.xp+=g}sfx.ok()}else{wrong.push(q);combo=0;sfx.bad()}
+      // 틀린 문제 노트: 틀리면 +시각, 다시 맞히면 -시각(여러 기기에서 더 최근 것이 이긴다)
+      {st.wrong=st.wrong||{};const wk=(q._k||K)+':'+String(q.q).slice(0,60),now=Math.floor(Date.now()/1000);if(!right)st.wrong[wk]=now;else if(st.wrong[wk]>0)st.wrong[wk]=-now}
       // 문제 하나를 풀 때마다 바로 기록하고 서버에 올린다
-      const T=st.tries[K]=st.tries[K]||{a:0,c:0};T.a++;if(right)T.c++;save();chrome(id);
+      const T=st.tries[q._k||K]=st.tries[q._k||K]||{a:0,c:0};T.a++;if(right)T.c++;save();chrome(id);
       TTS.stop();const ans=k==='mc'?'':ansText(q);
       $('#main').querySelector('.qwrap').classList.add(right?'flashok':'flashbad');
       $('#fb').innerHTML=`<div class="fbk ${right?'ok':'bad'}"><div class="fm">${charImg(right?'yay':'oops')}</div><div><b>${right?'정답':'오답'}</b>${!right&&ans?`<div class="ans">정답: ${esc(ans)}</div>`:''}<div>${tx(q.e)}</div></div></div><button class="btn full go2" id="nx">${n+1>=Q.length?'결과 보기':'다음 문제'}</button>`;
@@ -250,6 +253,7 @@ function quiz(id,adv){
     if(k==='match')$('#chk').onclick=()=>{const sel=[...document.querySelectorAll('[data-m]')];if(sel.some(s=>!s.value))return;finish(sel.every(s=>s.value===q.pairs[+s.dataset.m][1]))};
   };
   const result=()=>{
+    if(id==='wrong')return wrongResult();
     const pct=Math.round(ok/Q.length*100),pass=pct>=70,stars=pct>=95?3:pct>=85?2:pct>=70?1:0;
     const before=level();
     const firstPass=pass&&!st.done[K];
@@ -266,8 +270,21 @@ function quiz(id,adv){
     ${wrong.length?`<h2>틀린 문제 다시 보기</h2>${wrong.map(w=>`<div class="rev"><b>${esc(w.q)}</b><p>정답: ${esc(ansText(w))}</p><p class="meta">${tx(w.e)}</p></div>`).join('')}`:''}
     <div class="nav"><a class="btn ghost" href="#/${id==='final'?'':'l/'+id}">${id==='final'?'처음으로':'강의 다시 읽기'}</a>${pass?nextLink(id):`<a class="btn" href="#/q/${id}${adv?'/adv':''}" onclick="setTimeout(()=>location.reload(),0)">다시 풀기</a>`}</div></div>`;
   };
+  const wrongResult=()=>{
+    touchDay();save();window.VIBE_AUTH&&VIBE_AUTH.flush&&VIBE_AUTH.flush();chrome('me');
+    const left=wrongList().length;if(ok)sfx.win();
+    $('#main').innerHTML=`<div class="wrap result"><div class="rm">${charImg(ok===Q.length?'yay':'oops')}</div><h1>${left?'조금만 더 해 봐요':'틀린 문제를 다 풀었어요'}</h1>
+    <div class="rgrid"><div><b>${ok}/${Q.length}</b><small>이번에 맞힘</small></div><div><b>${left}</b><small>남은 틀린 문제</small></div><div><b>+${gain}</b><small>XP</small></div></div>
+    <p class="meta">맞힌 문제는 목록에서 빠지고, 틀린 문제는 다음에 다시 나와요.</p>
+    ${wrong.length?`<h2>이번에도 틀린 문제</h2>${wrong.map(w=>`<div class="rev"><b>${esc(w.q)}</b><p>정답: ${esc(ansText(w))}</p><p class="meta">${tx(w.e)}</p></div>`).join('')}`:''}
+    <div class="nav"><a class="btn ghost" href="#/me">내 기록</a>${left?`<a class="btn go2" href="#/wrong" onclick="setTimeout(()=>location.reload(),0)">남은 ${left}개 다시 풀기</a>`:'<a class="btn go2" href="#/">강의로</a>'}</div></div>`;
+  };
   draw();
 }
+/* 틀린 문제 노트: 기록된 키로 문제를 다시 찾는다. 문제 문구가 바뀌어 못 찾는 것은 빼 둔다 */
+function allQs(){const m={};const add=(k,arr)=>(arr||[]).forEach(q=>{m[k+':'+String(q.q).slice(0,60)]={...q,_k:k}});LESSONS.forEach(l=>{add(l.id,l.q);add(l.id+':adv',l.adv)});add('final',FINAL);return m}
+function wrongList(){const m=allQs(),w=st.wrong||{};return Object.keys(w).filter(k=>w[k]>0&&m[k]).sort((a,b)=>w[a]-w[b]).map(k=>m[k])}
+function wrongCard(){const n=wrongList().length;return n?`<a class="btn full go wrongbtn" href="#/wrong">틀린 문제 다시 풀기<small>${n}개 남았어요</small></a>`:''}
 function nextLink(id){
   const i=LESSONS.findIndex(l=>l.id===id);
   if(id==='final')return '<a class="btn" href="#/">처음으로</a>';
@@ -302,6 +319,7 @@ function project(i){
 function me(){
   const done=LESSONS.filter(l=>st.done[l.id]).length,stars=Object.values(st.stars).reduce((a,b)=>a+b,0);
   $('#main').innerHTML=`<div class="wrap"><section class="hero"><div class="mascot">${charImg()}</div><div class="hbody"><div class="say">${esc(title())}</div><div class="who">Lv.${level()} · ${st.xp}XP</div><div class="xpbar big"><i style="width:${st.xp%100}%"></i></div><small>다음 레벨까지 ${100-st.xp%100}XP</small></div></section>
+  ${wrongCard()||'<p class="meta">틀린 문제가 생기면 여기서 모아 다시 풀 수 있어요.</p>'}
   ${acct()}
   <div class="rgrid"><div><b>${done}/${LESSONS.length}</b><small>완료한 강의</small></div><div><b>${stars}</b><small>모은 별</small></div><div><b>${streakNow()}일</b><small>연속 학습</small></div></div>
   <h2>함께 공부할 친구</h2><div class="pick">${Object.entries(CHARS).map(([k,v])=>`<button class="pc2 ${me_()===k?'on':''}" data-c="${k}"><img src="assets/chars/${k}.webp" alt=""><span>${v}</span></button>`).join('')}</div>
@@ -310,7 +328,7 @@ function me(){
   <div class="nav"><a class="btn ghost" href="assets/architecture.pdf" target="_blank">원본 자료(PDF)</a><button class="btn ghost" id="reset">기록 지우기</button></div></div>`;
   bindAcct();const ib=$('#install');if(ib)ib.onclick=()=>installPrompt(true);
   document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{st.char=b.dataset.c;save();sfx.tap();me()});
-  $('#reset').onclick=async()=>{if(!confirm('모든 학습 기록을 지울까요?'))return;Object.assign(st,{done:{},best:{},stars:{},tries:{},qdone:{},xp:0,days:0,last:''});saveLocal();if(window.VIBE_AUTH)await VIBE_AUTH.reset();localStorage.removeItem(KEY);location.reload()};
+  $('#reset').onclick=async()=>{if(!confirm('모든 학습 기록을 지울까요?'))return;Object.assign(st,{done:{},best:{},stars:{},tries:{},qdone:{},wrong:{},xp:0,days:0,last:''});saveLocal();if(window.VIBE_AUTH)await VIBE_AUTH.reset();localStorage.removeItem(KEY);location.reload()};
 }
 
 
@@ -475,10 +493,10 @@ function route(){
   const A=window.VIBE_AUTH;
   if(!A||!A.ready||!A.user||!A.approved){TTS.stop();return gate()}
   document.body.classList.remove('gated');
-  chrome(a==='l'||a==='q'?b:a==='projects'||a==='p'?'projects':a==='final'?'final':a==='me'?'me':a==='admin'?'admin':a==='qa'?'qa':'home');
-  document.body.classList.toggle('focus',a==='l'||a==='q');
+  chrome(a==='l'||a==='q'?b:a==='projects'||a==='p'?'projects':a==='final'?'final':a==='me'||a==='wrong'?'me':a==='admin'?'admin':a==='qa'?'qa':'home');
+  document.body.classList.toggle('focus',a==='l'||a==='q'||a==='wrong');
   $('#main').scrollTop=0;
-  if(a==='l')lesson(b,+c||0);else if(a==='q')quiz(b,c==='adv');else if(a==='projects')projects();else if(a==='p')project(+b);else if(a==='final')quiz('final');else if(a==='me')me();else if(a==='admin')admin();else if(a==='qa')qa();else home();
+  if(a==='l')lesson(b,+c||0);else if(a==='q')quiz(b,c==='adv');else if(a==='projects')projects();else if(a==='p')project(+b);else if(a==='final')quiz('final');else if(a==='me')me();else if(a==='wrong')quiz('wrong');else if(a==='admin')admin();else if(a==='qa')qa();else home();
 }
 document.addEventListener('click',e=>{const c=e.target.closest('[data-copy]');if(c){navigator.clipboard.writeText(c.parentElement.innerText.replace(/^복사\s*/,'').replace(/^.*\n/,''));c.textContent='복사됨';setTimeout(()=>c.textContent='복사',1200)}});
 
@@ -520,6 +538,6 @@ async function checkUpdate(){
 setInterval(checkUpdate,60000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
 setTimeout(checkUpdate,3000);
-window.VIBE={st,saveLocal,afterLogin(){setTimeout(()=>installPrompt(false),1200)},refresh(){const h=location.hash;if(!/^#\/(l|q)\//.test(h))route();else chrome(h.split('/')[2])}};
+window.VIBE={st,saveLocal,afterLogin(){setTimeout(()=>installPrompt(false),1200)},refresh(){const h=location.hash;if(!/^#\/(l|q)\/|^#\/wrong/.test(h))route();else chrome(h.split('/')[2])}};
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 addEventListener('hashchange',route);route();
