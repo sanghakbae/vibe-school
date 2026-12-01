@@ -25,6 +25,8 @@ function mergeInto(st, r) {
   for (const k of Object.keys(r.stars || {})) st.stars[k] = Math.min(3, Math.max(N(st.stars[k]), N(r.stars[k])));
   const rl = dayNum(r.last), sl = dayNum(st.last);
   if (rl > sl || (rl === sl && N(r.days) > N(st.days))) { st.days = N(r.days); st.last = r.last || ""; }
+  st.wrong = st.wrong || {};
+  for (const k of Object.keys(r.wrong || {})) { const v = Number(r.wrong[k]) || 0; if (Math.abs(v) > Math.abs(Number(st.wrong[k]) || 0)) st.wrong[k] = v; }
   st.tries = st.tries || {};
   for (const k of Object.keys(r.tries || {})) { const a = st.tries[k] || {}, b = r.tries[k] || {}; st.tries[k] = { a: Math.max(N(a.a), N(b.a)), c: Math.max(N(a.c), N(b.c)) }; }
 }
@@ -52,7 +54,7 @@ async function push(force = false) {
   if (!force) { try { const r = await getDoc(ref); if (r.exists()) { mergeInto(s, r.data()); window.VIBE.saveLocal(); } } catch (e) { console.warn("sync read", e); return; } }
   await setDoc(ref, {
     name: (u.displayName || "").slice(0, 100), email: u.email, photo: (u.photoURL || "").slice(0, 500),
-    xp: N(s.xp), done: s.done || {}, best: s.best || {}, stars: s.stars || {}, tries: s.tries || {}, qdone: s.qdone || {},
+    xp: N(s.xp), done: s.done || {}, best: s.best || {}, stars: s.stars || {}, tries: s.tries || {}, qdone: s.qdone || {}, wrong: s.wrong || {},
     days: N(s.days), last: s.last || "", updatedAt: serverTimestamp()
   });
 }
